@@ -2,9 +2,9 @@ packer {
   required_version = "= 1.15.4"
 
   required_plugins {
-    amazon = {
-      source  = "github.com/hashicorp/amazon"
-      version = "= 1.8.1"
+    googlecompute = {
+      source  = "github.com/hashicorp/googlecompute"
+      version = ">= 1.1.6"
     }
     ansible = {
       source  = "github.com/hashicorp/ansible"

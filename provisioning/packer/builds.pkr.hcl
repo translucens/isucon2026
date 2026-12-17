@@ -1,35 +1,33 @@
 build {
-  source "amazon-ebs.ubuntu" {
-    name          = "problem-server"
-    ami_name      = "isucon2026-problem-server-${local.timestamp}"
-    instance_type = "c6i.2xlarge"
-    tags          = { Project = "isucon2026", Role = "problem-server" }
-
-    # 初期データは画像だけで十数 GB ある。インスタンスのディスクもこの大きさになる
-    launch_block_device_mappings {
-      device_name           = "/dev/sda1"
-      volume_size           = 60
-      volume_type           = "gp3"
-      delete_on_termination = true
+  source "googlecompute.ubuntu" {
+    name         = "problem-server"
+    image_name   = "isucon2026-problem-server-${local.timestamp}"
+    image_family = "isucon2026-problem-server"
+    machine_type = var.problem_server_build_machine_type
+    disk_size    = 60
+    disk_type    = var.disk_type
+    image_labels = {
+      project = "isucon2026"
+      role    = "problem-server"
     }
+    scopes = ["https://www.googleapis.com/auth/cloud-platform"]
   }
 
-  source "amazon-ebs.ubuntu" {
-    name          = "router"
-    ami_name      = "isucon2026-router-${local.timestamp}"
-    instance_type = "c6i.xlarge"
-    tags          = { Project = "isucon2026", Role = "router" }
-
-    launch_block_device_mappings {
-      device_name           = "/dev/sda1"
-      volume_size           = 20
-      volume_type           = "gp3"
-      delete_on_termination = true
+  source "googlecompute.ubuntu" {
+    name         = "router"
+    image_name   = "isucon2026-router-${local.timestamp}"
+    image_family = "isucon2026-router"
+    machine_type = var.router_build_machine_type
+    disk_size    = 20
+    disk_type    = var.disk_type
+    image_labels = {
+      project = "isucon2026"
+      role    = "router"
     }
   }
 
   provisioner "ansible" {
-    only             = ["amazon-ebs.problem-server"]
+    only             = ["googlecompute.problem-server"]
     playbook_file    = "${path.root}/../ansible/problem-server.yml"
     groups           = ["problem_servers"]
     use_proxy        = false
@@ -37,7 +35,7 @@ build {
   }
 
   provisioner "ansible" {
-    only             = ["amazon-ebs.router"]
+    only             = ["googlecompute.router"]
     playbook_file    = "${path.root}/../ansible/router.yml"
     groups           = ["routers"]
     use_proxy        = false

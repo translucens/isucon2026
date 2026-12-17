@@ -1,0 +1,24 @@
+# Example configuration for the development / trial Supervisor pool on GCP.
+# Never commit secret values here; token_secret_id records only the Secret Manager secret name.
+
+project_id      = "isucon2026-committee-dev"
+region          = "asia-northeast1"
+zones           = ["asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"]
+environment     = "portal-dev"
+portal_endpoint = "https://portal-dev.isucon.net"
+
+# Output of provisioning/gcp/supervisor/image.sh (digest-pinned Artifact Registry image)
+image = "asia-northeast1-docker.pkg.dev/isucon2026-committee-dev/isucon2026-supervisor-portal-dev@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
+# Google Secret Manager secret ID holding ISUXPORTAL_BENCH_TOKEN
+token_secret_id = "ISUXPORTAL_BENCH_TOKEN"
+
+# Shared pool polling all teams/zones with registered Router hosts
+desired_count               = 3
+instance_name               = ""
+benchmark_scale             = "large"
+benchmark_timeout           = "300s"
+hard_timeout                = 310
+benchmark_images            = "/opt/isucon/photos/merged.zip"
+benchmark_image_digests     = "/opt/isucon/photos/image-digests-large.bin"
+require_router_registration = true

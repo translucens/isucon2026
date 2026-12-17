@@ -1,66 +1,95 @@
 packer {
   required_version = "= 1.15.4"
   required_plugins {
-    amazon = {
-      source  = "github.com/hashicorp/amazon"
-      version = "= 1.8.1"
+    googlecompute = {
+      source  = "github.com/hashicorp/googlecompute"
+      version = ">= 1.1.6"
     }
   }
 }
 
-variable "aws_region" {
-  type    = string
-  default = "ap-northeast-1"
+variable "project_id" {
+  type        = string
+  default     = ""
+  description = "GCP project ID for building and storing Compute Engine images (pass -var project_id=... or set PKR_VAR_project_id)."
+
+  validation {
+    condition     = trimspace(var.project_id) != ""
+    error_message = "The project_id variable must be non-empty (pass -var project_id=... or set PKR_VAR_project_id)."
+  }
 }
 
-variable "subnet_id" {
-  type    = string
-  default = ""
+variable "zone" {
+  type        = string
+  default     = "asia-northeast1-a"
+  description = "GCP zone for the temporary build instance."
 }
 
-variable "vpc_id" {
-  type    = string
-  default = ""
+variable "network" {
+  type        = string
+  default     = "default"
+  description = "VPC network for the temporary build instance."
+}
+
+variable "subnetwork" {
+  type        = string
+  default     = ""
+  description = "VPC subnetwork for the temporary build instance. Optional when using the default auto-mode VPC."
+}
+
+variable "use_iap" {
+  type        = bool
+  default     = true
+  description = "Tunnel SSH through Cloud Identity-Aware Proxy (IAP)."
+}
+
+variable "omit_external_ip" {
+  type        = bool
+  default     = false
+  description = "Omit an external IP on the temporary build instance."
+}
+
+variable "machine_type" {
+  type        = string
+  default     = "c4-highcpu-2"
+  description = "GCE machine type for building the envcheck image."
+}
+
+variable "disk_type" {
+  type        = string
+  default     = "hyperdisk-balanced"
+  description = "GCE boot disk type for the temporary build instance."
 }
 
 locals {
   timestamp = formatdate("YYYYMMDD-hhmm", timestamp())
 }
 
-source "amazon-ebs" "ubuntu" {
-  region                                    = var.aws_region
-  ssh_username                              = "ubuntu"
-  temporary_key_pair_type                   = "ed25519"
-  temporary_security_group_source_public_ip = true
-  associate_public_ip_address               = true
-  subnet_id                                 = var.subnet_id != "" ? var.subnet_id : null
-  vpc_id                                    = var.vpc_id != "" ? var.vpc_id : null
-
-  source_ami_filter {
-    filters = {
-      name                = "ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"
-      root-device-type    = "ebs"
-      virtualization-type = "hvm"
-    }
-    most_recent = true
-    owners      = ["099720109477"]
-  }
+source "googlecompute" "ubuntu" {
+  project_id              = var.project_id
+  zone                    = var.zone
+  network                 = var.network != "" ? var.network : null
+  subnetwork              = var.subnetwork != "" ? var.subnetwork : null
+  use_iap                 = var.use_iap
+  omit_external_ip        = var.omit_external_ip
+  source_image_family     = "ubuntu-2404-lts-amd64"
+  source_image_project_id = ["ubuntu-os-cloud"]
+  ssh_username            = "ubuntu"
 }
 
 build {
   name = "envcheck"
 
-  source "amazon-ebs.ubuntu" {
-    name          = "envcheck"
-    ami_name      = "isucon2026-envcheck-${local.timestamp}"
-    instance_type = "c7i.large"
-    tags          = { Project = "isucon2026", Role = "envcheck" }
-
-    launch_block_device_mappings {
-      device_name           = "/dev/sda1"
-      volume_size           = 8
-      volume_type           = "gp3"
-      delete_on_termination = true
+  source "googlecompute.ubuntu" {
+    name         = "envcheck"
+    image_name   = "isucon2026-envcheck-${local.timestamp}"
+    image_family = "isucon2026-envcheck"
+    machine_type = var.machine_type
+    disk_size    = 10
+    disk_type    = var.disk_type
+    image_labels = {
+      project = "isucon2026"
+      role    = "envcheck"
     }
   }
 

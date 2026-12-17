@@ -1,0 +1,16 @@
+# Example configuration for the GCP bench-runner stack.
+
+project_id  = "isucon2026-committee-dev"
+region      = "asia-northeast1"
+environment = "dev"
+
+# Optional: reuse an existing VPC + Cloud NAT (e.g. from Supervisor or Portal)
+# shared_network = {
+#   network           = "projects/isucon2026-committee-dev/global/networks/isucon2026-supervisor-portal-dev-vpc"
+#   subnetwork        = "projects/isucon2026-committee-dev/regions/asia-northeast1/subnetworks/isucon2026-supervisor-portal-dev-subnet"
+#   egress_public_ips = ["34.84.10.20"]
+# }
+
+# Optional: create a firewall rule allowing bench-runner egress IP(s) to reach contest Routers on TCP/8080
+# router_public_network = "projects/isucon2026-committee-dev/global/networks/isucon2026-public"
+# router_target_tags    = ["router"]

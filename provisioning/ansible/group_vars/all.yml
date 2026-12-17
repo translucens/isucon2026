@@ -5,21 +5,10 @@ build_dir: "{{ playbook_dir }}/build"
 prepare_components: [webapp, frontend, datagen, router, guard]
 
 go_version: "1.26.5"
-ruby_version: "4.0.9"
-rust_version: "1.99.1"
-rustup_version: "1.29.2"
-python_version: "3.15.1"
-uv_version: "0.13.5"
-php_version: "8.5.12"
-composer_version: "2.10.3"
-perl_version: "5.44.0"
-cpm_version: "1.1.6"
-carton_version: "1.0.35"
-nodejs_version: "26.12.1"
 
 isureal_db_name: isureal
 isureal_db_user: isureal
 isureal_db_password: isureal
 
-# Router から app の nginx へ転送するポート（webapp 本体は :8080 固定。provisioning/aws の appHttpPort と一致させる）
+# Router から app の nginx へ転送するポート（webapp 本体は :8080 固定。provisioning/gcp の app_http_port と一致させる）
 app_http_port: 80

@@ -26,7 +26,7 @@ class EnvcheckCommandTest(unittest.TestCase):
         )
         template = (
             root.parents[1]
-            / "portal/internal/cloudformation/templates/contest.yaml.tmpl"
+            / "portal/internal/cloudformation/templates/contest.tf.tmpl"
         ).read_text()
         self.assertEqual(
             template.count("systemctl enable --now --no-block envcheck.service"), 2

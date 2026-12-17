@@ -1,4 +1,0 @@
-Pulumi.*.yaml
-!Pulumi.*.yaml.example
-.pulumi/
-generated/

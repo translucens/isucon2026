@@ -1,209 +1,184 @@
 # Provisioning
 
-AWS 上に、Router 1 台、app 3 台（app1=asia、app2=europe、app3=america）、db 1 台の環境（チーム）を作ります。
-同じアカウントに複数のチームを作れます。作業は AMI の作成と、Pulumi でのデプロイの 2 つです。
+Google Cloud 上に、Router 1 台、app 3 台（app1=asia、app2=europe、app3=america）、db 1 台の環境（チーム）を作ります。
+同じ専用の GCP プロジェクトに複数のチーム（最大 15 チーム）を作れます。作業は GCE イメージの作成と、Terraform でのデプロイの 2 つです。
 
 | ディレクトリ | 内容 |
 |---|---|
-| `ansible/` | AMI の中身（webapp、PostgreSQL、nginx、Router、HAProxy）。詳細は [ansible/README.md](ansible/README.md) |
-| `packer/` | Ubuntu 24.04 の公式 AMI から、Ansible で `problem-server` と `router` の 2 種類の AMI を作る |
-| `aws/` | Pulumi。共有の VPC に、チームごとのサブネット、Router、EC2 を作り、user-data で各ノードの役割とアドレスを設定する |
+| `ansible/` | GCE イメージの中身（webapp、PostgreSQL、nginx、Router、HAProxy）。詳細は [ansible/README.md](ansible/README.md) |
+| `packer/` | Ubuntu 24.04 の公式イメージから、Ansible で `problem-server` と `router` の 2 種類の GCE イメージを作る |
+| `gcp/` | Terraform。共有の 2-VPC（public / data）に、チームごとのサブネット、`/32` ヘアピンルート、Router、GCE VM を作り、startup script / cloud-init で各ノードの役割とアドレスを設定する |
 
-## AMI の作成
+## GCE イメージの作成
 
-AWS の認証を済ませてから実行します。成果物のビルド（`ansible/prepare.yml`）のあと、両方の AMI を作ります。
+Google Cloud の認証（`gcloud auth login` および `gcloud auth application-default login`）を済ませてから実行します。成果物のビルド（`ansible/prepare.yml`）のあと、Packer (`googlecompute` ビルダー) で両方のイメージを作ります。
 
 ```sh
-make ami                 # 両方
-make ami ROLE=router     # 片方だけ（problem-server または router）
+make image GCP_PROJECT=<PROJECT_ID>                 # 両方
+make image ROLE=router GCP_PROJECT=<PROJECT_ID>     # 片方だけ（problem-server または router）
 ```
 
-AMI には `Project=isucon2026` と `Role=<role>` のタグが付きます。problem-server には本番の規模の初期データ
-（datagen の `-scale large`、DB で約 18 GB）を入れるので、ビルドに 45 分ほどかかります（ビルド用インスタンスは
-c6i.2xlarge、ディスクは 60 GB。インスタンスのディスクも同じ大きさになる）。古い AMI は自動では消えないので、
-不要になったらスナップショットごと削除してください。
+イメージには `project=isucon2026` と `role=<role>` のラベルが付き、イメージファミリー `isucon2026-problem-server` / `isucon2026-router` に登録されます。
+`problem-server` には本番の規模の初期データ（datagen の `-scale large`、DB で約 18 GB）を入れるので、ビルドに 45 分ほどかかります（ビルド用マシンタイプは `c4-highcpu-8`、ディスクは 60 GB の `hyperdisk-balanced`。`router` は `c4-highcpu-4`、20 GB の `hyperdisk-balanced`）。
+既定では `use_iap = true` で Cloud IAP 経由の SSH を使用します。古い GCE イメージは自動では消えないので、不要になったら削除してください。
 
-## envcheck AMI の作成
+## envcheck イメージの作成
 
-envcheck は競技用 AMI とは別に作成します。
+envcheck は競技用イメージとは別に作成します。
 Go チェッカーは起動時に `test-boot`、`isucon` ユーザーの SSH ログイン時に `test-ssh` を JSON POST でポータルへ送信します。
-同じ VPC にある 5 台の名前、インスタンスタイプ、AMI、AZ、起動状態、ディスクとネットワークインターフェースの数を検査します。
+同じデータ VPC にある 5 台（`isucon_team_id` ラベル一致）の名前、マシンタイプ、イメージ、ゾーン、起動状態、ディスクとネットワークインターフェースの数を検査します。
 
 ```sh
 go -C portal test ./cmd/envcheck
 python3 -m unittest discover -s provisioning/packer/envcheck -p 'test_*.py'
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C portal build -o bin/isucon-env-checker ./cmd/envcheck
 packer init provisioning/packer/envcheck
-packer build provisioning/packer/envcheck
+packer build -var project_id=<PROJECT_ID> provisioning/packer/envcheck
 ```
 
-Packer が参照できる AWS 認証情報を設定してください。
-`aws login` を使う場合は、既存の `provisioning/aws-sdk.config` と同様に、利用する profile の `aws configure export-credentials --format process` を `credential_process` に指定します。
-既定 VPC がない場合は `-var 'vpc_id=...' -var 'subnet_id=...'` でビルド用の public subnet を指定します。
-一時的なビルド用 EC2 は Packer が削除し、AMI と EBS スナップショットが残ります。
+既定 VPC 以外でビルドする場合は `-var 'network=...' -var 'subnetwork=...'` を指定します。
+一時的なビルド用 GCE VM は Packer が削除し、イメージファミリー `isucon2026-envcheck` にイメージが残ります。
 起動時のサービスは `cloud-init.target` に登録し、認証情報と SSH 公開鍵の配置を行う `cloud-final.service` の終了を待ちます。
 Ubuntu の `cloud-final.service` は `multi-user.target` より後に動くため、チェッカーを `multi-user.target` に登録すると起動順序が循環します。
 
-作成した AMI ID は、ポータルの Pulumi stack の `environment.ISUXPORTAL_TEST_AMI_ID` に設定します。
-`pulumi up` と ecspresso によるポータルの再デプロイ後、検証用チームに AZ と SSH 公開鍵を設定してテンプレートを取得します。
-ポータルには JSON POST を受け付けるバージョンが必要です。
-CloudFormation での 5 台の作成完了、各 IP の `test-boot` 成功、各台への SSH ログイン後の `test-ssh` 成功をポータルのチェック履歴で確認し、検証後は CloudFormation stack を削除します。
+作成したイメージ名またはファミリーは、ポータル Terraform（`portal/deploy/terraform`）の `environment.ISUXPORTAL_TEST_IMAGE` に設定します。
+Terraform 適用後、検証用チームにゾーンと SSH 公開鍵を設定して検証用 Terraform テンプレート（`test.tf`）を取得し、5 台の作成完了、各 IP の `test-boot` 成功、各台への SSH ログイン後の `test-ssh` 成功をポータルのチェック履歴で確認してから、検証用環境を `terraform destroy` で削除します。
 進捗表示は各インスタンスの最新の起動結果と、その後の SSH 結果で判定します。
 すべて成功した場合だけ完了になり、インスタンスを作り直すと以前の成功は引き継ぎません。
 
 ## デプロイ
 
-指定がなければ、タグが一致する最新の AMI を使います。
+イメージを指定しない場合は、`isucon2026-problem-server` / `isucon2026-router` ファミリーの最新イメージを使います。
 
 ```sh
-make aws-infra-install
+cp provisioning/gcp/terraform.tfvars.example provisioning/gcp/terraform.tfvars
+# terraform.tfvars に project_id, team_count, client_cidrs 等を設定（*.tfvars は git 管理対象外）
 
-cd provisioning/aws
-pulumi stack init dev
-pulumi config set aws:region ap-northeast-1
-pulumi config set teamCount 3            # 任意。既定は 1
-pulumi config set --path 'clientCidrs[0]' 203.0.113.10/32
-# 任意。指定しなければ自己署名の証明書を生成する
-pulumi config set --secret tlsCertificate < server.crt
-pulumi config set --secret tlsPrivateKey < server.key
-cd ../..
-
-make aws-infra-preview STACK=dev
-make aws-infra-up STACK=dev
-make aws-benchmark STACK=dev TEAM=2   # 手元からチーム 2 へベンチ（-scale large、TEAM の既定は 1）
-make aws-infra-destroy STACK=dev
+make gcp-infra-init
+make gcp-infra-plan TFVARS=provisioning/gcp/terraform.tfvars
+make gcp-infra-apply TFVARS=provisioning/gcp/terraform.tfvars
+make gcp-benchmark TEAM=2   # 手元からチーム 2 へベンチ（-scale large、TEAM の既定は 1）
+make gcp-infra-destroy TFVARS=provisioning/gcp/terraform.tfvars
 ```
 
-サーバーのルートボリュームには EBS の初期化レート（300 MiB/s）を指定しているので、起動から数分でスナップショット
-からの読み込みが終わり、すぐにベンチを回せます（指定しないと遅延ロードで DB の初回読み込みが 10 MB/s 台まで落ちる）。
-Router の 443/8080 は `clientCidrs`（複数指定可）からしか受け付けないので、手元の IP が変わったら設定し直してください。
+Router の `TCP/443` と `TCP/8080` は `client_cidrs`（複数指定可）からしか受け付けないので、手元の IP が変わったら設定し直してください。
+`db1` のブートディスクは Hyperdisk Balanced（60 GB、6,000 IOPS、200 MiB/s）です。
 
-任意の設定は `teamCount`（既定 1、最大 15）、`serviceAmiId` / `routerAmiId`（AMI の固定）、
-`serviceInstanceType`（海外の app、既定 c7i.large）/ `asiaInstanceType`（asia の app、既定 c5.large）/
-`databaseInstanceType`（db1、既定 c5.large）/ `routerInstanceType`（既定 c6in.large）、`availabilityZone` です。
-`teamServerInstanceTypes`（`{"9": {"app2": "c6i.large"}}`）でチームのサーバーごとに種別を変えられます。
-チームごとの Router の IP とホスト名は `pulumi stack output teamOutputs` で確認します。
+任意の設定は `team_count`（既定 1、最大 15）、`service_image` / `router_image` / `image_project_id`、`service_machine_type`（海外の app、既定 `c4-highcpu-2`）/ `asia_machine_type`（asia の app、既定 `c4-highcpu-2`）/ `database_machine_type`（`db1`、既定 `c4-highcpu-2`）/ `router_machine_type`（既定 `c4-highcpu-2`）、`zone` です。
+`team_server_machine_types`（例: `{"2" = { app2 = "c4-highcpu-4" }}`）と `team_router_machine_types` でチームやサーバーごとにマシンタイプを変えられます。
+外部 TLS 証明書を使う場合は `tls_certificate` と `tls_private_key`（`sensitive` 変数）を指定します（未指定時は自己署名証明書を生成）。
+チームごとの Router の IP とホスト名は `terraform -chdir=provisioning/gcp output team_outputs` で確認します。
 
-1 チームは 10 vCPU（c5.large × 2 + c7i.large × 2 + c6in.large）を使います。オンデマンドの標準インスタンスの vCPU 上限
-（`L-1216C47A`）に注意してください。EIP は使いません（Router もサーバーも、起動時に割り当てられるパブリック IPv4）。
+1 チームは 10 vCPU（`c4-highcpu-2` × 5）を使います。GCP プロジェクトの Compute Engine vCPU クォータ（`C4_CPUS`）に注意してください。
 
 ## ネットワーク
 
-- VPC、IGW、EC2 Instance Connect Endpoint、IAM ロールは全チームで共有する（アカウントの上限があるため増やさない）
-- チーム n は `192.168.(16(n-1)+k).0/24` を使う。k = 1〜4 がサーバー、10 が Router のデータ用、11 が Router のパブリック用。
-  ホスト名は `team<n>-aws.127.0.0.1.nip.io`
-- 同じ VPC の他のチームのサーバーとは経路がつながるが、各サーバーの SG は自分のチームのサブネットと Router しか許可しない
-- サーバーごとにサブネットを分ける。各サーバーのサブネットのルートテーブルは、他のサーバーの
-  サブネット宛てを Router のデータ用 ENI に向ける。Router は NAT せず、同じ ENI から宛先へ折り返す
-- 地域間の遅延と帯域は、Router がデータ用 ENI に置く tc（送信元と宛先の IP の組で分類）で再現する
-- Router のパブリック IP が bench の入口。サーバーの NACL で、サーバーからこの IP とパブリック用サブネットへの
-  通信を拒否する
-- サーバーのパブリック IPv4 は外向き通信専用で、インターネットからの着信は SG で受けない
-- SSH は公開しない。SSM Session Manager か EC2 Instance Connect Endpoint で入る
+- GCE では 1 台の VM に同一 VPC の NIC を 2 つ付けられないため、共有の 2 VPC を作成する:
+  - `isucon2026-public`（MTU `1460`）: Router の `nic0`（外部静的 IPv4 付き）
+  - `isucon2026-data`（MTU `8896`）: Router の `nic1`（`data0`, `can_ip_forward = true`）およびサーバー 4 台（`app1..3`, `db1`）
+- チーム n（1 始まり）は `192.168.(16(n-1)+k).0/24` を使う。k = 1〜4 がサーバー（`.10`）、10 が Router のデータ用（`.10`）、11 が Router のパブリック用（`.10`）。
+  ホスト名は `app.team<n>-gcp.127.0.0.1.nip.io`（ベースドメイン `team<n>-gcp.127.0.0.1.nip.io`）
+- GCE の `/24` サブネットルートは `/24` の静的ルートより常に優先されるため、サーバー間の通信を Router `nic1` へ折り返すために `data` VPC へチームあたり 12 本の `/32` 静的ルート（`google_compute_route`）を配置する
+- Router の `nic1`（`data0`）の MAC 自動検出と MTU `8896` の netplan 設定は、`provisioning/scripts/router_network.py`（GCE Metadata Server 参照）と `isucon-router-data-link.service` が行う
+- 地域間の遅延と帯域は、Router が `data0` に置く `tc`（送信元と宛先の IP の組で分類）と `nftables` で再現する
+- 同じ共有 VPC 内の他チームとの通信は、サーバーごとのファイアウォール（`server_internal_ingress`、`router_data_ingress`）で自チームのサブネットと Router のみに制限する
+- サーバーの EGRESS ファイアウォール（優先度 100 `DENY`）で、サーバーから自チームの Router 外部 IP `/32` と Router パブリックサブネットへの直接通信を拒否し、`tc` シェーピングのバイパスを防ぐ
+- サーバーのエフェメラル外部 IPv4 は外向き通信専用で、インターネットからの着信は受けない
+- SSH はインターネットに公開しない（Cloud IAP `35.235.240.0/20` のみ許可、必要に応じて `ssh_cidrs` でサーバーのみ一時許可可能）。Cloud IAP 経由で接続する:
 
 ```sh
-aws ec2-instance-connect ssh --instance-id i-xxxxxxxx --connection-type eice
+gcloud compute ssh isucon2026-team1-app1 --project <PROJECT_ID> --zone asia-northeast1-a --tunnel-through-iap
 ```
 
 Router の設定配信サービス `isureal-router-control` は `router/cmd/router-control` からビルドします。
 本番の競技環境でも使うローカル専用サービスです。
-配備と旧 AMI からの移行手順は [Router の README](../router/README.md) を参照してください。
-競技用ポータルの構築は [portal/README.md](../portal/README.md) を参照してください。
+詳細は [Router の README](../router/README.md) を、競技用ポータルの構築は [portal/README.md](../portal/README.md) を参照してください。
 
-検証環境はAMIから独立したPulumi stackなので、`aws-infra-destroy`はEC2、ENI、
-VPC、route、SGを削除しますがAMIを削除しません。
+`make gcp-infra-destroy` は GCE VM、サブネット、VPC、ルート、ファイアウォールを削除しますが、Packer で作成した GCE イメージは削除しません。
 
-AMIを昇格する前に、4台のservice health、5台それぞれのEIP送信元、Global IPによる20方向の通信禁止、
-12方向のPrivate peer通信、Routerのnft/tc counter、Router停止中の新規peer通信失敗、復旧後の再接続、
-clone identityの一意性を確認します。合格レポートは
-`provisioning/.state/aws/<stack>/reports/`へ保存され、検証した2つのAMI artifactを`validated`へ遷移させます。
+## 試し解き用 Supervisor
 
-## 試し解き用Supervisor
-
-実ポータルからベンチジョブを受け取る Fargate の共有プールと基盤は、[Supervisor の構成と配備手順](aws/supervisor/README.md)を参照してください。
-`provisioning/aws/supervisor`の独立Pulumi stackで管理します。
+実ポータルからベンチジョブを受け取る GCE COS Regional MIG の共有プールと基盤は、[Supervisor の構成と配備手順](gcp/supervisor/README.md) を参照してください。
+`provisioning/gcp/supervisor`（および本番用 `provisioning/gcp/supervisor/production`）の独立した Terraform ルートモジュールで管理します。
 
 ### 既存環境を保持した追加構築
 
-既存チームが稼働している場合は、`serviceAmiId` と `routerAmiId` を稼働中のAMIに固定してから新しいAMIを作成する。
-未指定の場合は最新AMIを自動選択するため、新規AMIの作成後に既存インスタンスも置換対象になる。
+既存チームが稼働している場合は、`service_image` と `router_image` を稼働中のイメージに固定してから新しい GCE イメージを作成する。
+未指定の場合は最新イメージファミリーを自動選択するため、新規イメージの作成後に既存インスタンスも再作成対象になる。
 
-`teamImages` はチーム番号をキーとし、`serviceAmiId` と `routerAmiId` を持つオブジェクトを指定する。
-新しいチームだけに別のAMIを割り当てられる。
-`independentTlsTeams` に追加チームの番号を指定すると、そのチーム専用の自己署名証明書を作成し、共通証明書のSANを変更しない。
-外部の証明書・秘密鍵を指定している場合は、その証明書が優先される。
-`teamSshPublicKeys` にはチーム番号ごとの公開鍵配列を指定でき、初回起動時に回答用サーバーの `isucon` ユーザーへ設定する。
-`teamAdminSshPublicKeys` はポータルのコマンド実行に使う `isuadmin` ユーザーと運営公開鍵を設定する。
-秘密鍵はSecrets Managerで管理し、スタック設定には含めない。
-未指定のチームのSSH設定には変更を加えない。
-`portalTeamIds` でネットワーク番号とポータルのチームIDを対応させると、回答用インスタンスにポータル同期用の `IsuconTeamID` / `IsuconInstanceNum` / `Role=contestant` タグを付与する。
-Routerは参加者の操作対象に含めない。
-`protectedDatabaseTeams` に指定したチームのDBインスタンスは、Pulumiによる削除・置換から保護する。
+- `team_images` にチーム番号キーで `service_image` / `router_image` を指定すると、追加チームだけに別のイメージを割り当てられる
+- `disabled_instance_teams` でネットワークを残したまま VM の作成を抑止、`stopped_teams` でディスクと IP を保ったまま `TERMINATED` 状態で維持できる
+- `independent_tls_teams` に追加チームの番号を指定すると、そのチーム専用の自己署名証明書を作成し、共通証明書の SAN を変更しない（外部の `tls_certificate` / `tls_private_key` 指定時はそちらが優先される）
+- `team_ssh_public_keys` は初回起動時に回答用サーバーの `isucon` ユーザーへ公開鍵を設定し、`team_admin_ssh_public_keys` はポータルのコマンド実行に使う `isuadmin` ユーザーと運営公開鍵を設定する（秘密鍵は Google Secret Manager で管理し、`.tfvars` や Terraform state には含めない）
+- `portal_team_ids` でネットワーク番号とポータルのチーム ID を対応させると、ポータル同期用のラベル（`isucon_team_id`, `isucon_instance_num`, `role=contestant|router`）、`isucon-benchmark-host` メタデータ、`/etc/isucon/envcheck.json`、および Router SSH ロックダウンを設定する
+- `protected_database_teams` に指定したチームの `db1` インスタンスは、GCE `deletion_protection` を有効にして削除・置換から保護する
+- `guard_teams` / `guard_stopped_teams` で `isureal-guard` を、`early_jpeg_teams` で早期 JPEG 拒否パッチを有効化できる
 
-変更前に全体のプレビューと追加チームに限定したプレビューを確認し、既存リソースの置換・削除・設定更新を適用しない。
-実際のAMI ID、チームと環境の対応、接続情報は[privateの運用記録](https://github.com/isucon/isucon2026-private/pull/2)で管理する。
+変更前に `terraform plan` で差分を確認し、既存リソースの意図しない置換・削除がないことを確かめてから適用してください。
 
 ## ベンチの単発実行
 
-ベンチの開発中に手元の変更をFargateから流す手順は、[ベンチの単発実行](aws/bench-runner/README.md)を参照してください。
-`make aws-bench-run TEAM=N`で、ビルド、ECRへのpush、実行、結果の取得まで進みます。
+ベンチの開発中に手元の変更を Cloud Run Jobs から流す手順は、[ベンチの単発実行](gcp/bench-runner/README.md) を参照してください。
+`make gcp-bench-run TEAM=N` で、ビルド、Artifact Registry への push、Cloud Run v2 Job 実行、結果の取得（`var/gcp-bench/`）まで進みます。
 
 ## Post-contest validation
 
-The `envcheck` Ansible role installs `/usr/local/bin/isucon-contest-envcheck` and
-`envcheck.service` in both the service and Router AMIs. Rebuild both AMIs after
-building the artifacts in `prepare.yml`. CloudFormation and Pulumi supply the
-expected AMIs and five instance types in `/etc/isucon/envcheck.json`, and grant
-read-only EC2 inspection permissions. Pulumi enables this configuration for
-teams with `portalTeamIds` mappings.
+The `envcheck` Ansible role installs `/usr/local/bin/isucon-contest-envcheck`,
+`/usr/local/bin/envcheck`, `envcheck-baseline.service`, and `envcheck.service` in both
+the problem-server and Router GCE images. Rebuild both images after building the
+artifacts in `prepare.yml`. Participant Terraform (`contest.tf`) and `provisioning/gcp`
+supply the expected GCE images and five machine types in `/etc/isucon/envcheck.json`,
+and attach a service account with read-only Compute Engine inspection permissions
+(`roles/compute.viewer`). `provisioning/gcp` enables this configuration for teams with
+`portal_team_ids` mappings.
 
-On the first boot, `envcheck-baseline.service` waits for cloud-init and records
+On the first boot, `envcheck-baseline.service` waits for `cloud-init` and records
 `/var/lib/isucon-envcheck/baseline.json` once. It requires all four servers and the
-Router to be running, with the declared AMIs/types and the expected ENI/volume
-counts. It retries while the environment is still being created. The baseline
-must be recorded on a trusted, freshly provisioned environment before handing it
-to participants. It is not regenerated on reboot or during validation.
-`envcheck.service` runs after baseline collection and server registration on every
-boot, including reboot. CloudFormation also queues it without blocking cloud-init.
-If initial baseline collection needs a retry, its successful completion queues the
-check again. Failed validation does not regenerate the baseline. Protect
-this file and the checker executable as competition-managed files; do not
-capture an already modified environment as a new baseline.
+Router to be `RUNNING`, with the declared GCE images/machine types, single NIC on
+servers, two NICs across separate VPCs on the Router, and one boot disk per VM. It
+retries while the environment is still being created. The baseline must be recorded on
+a trusted, freshly provisioned environment before handing it to participants. It is not
+regenerated on reboot or during validation.
+`envcheck.service` runs after baseline collection and server registration on every boot,
+including reboot. Startup configuration also queues it without blocking `cloud-init`.
+If initial baseline collection needs a retry, its successful completion queues the check
+again. Failed validation does not regenerate the baseline. Protect this file and the
+checker executable as competition-managed files; do not capture an already modified
+environment as a new baseline.
 
-Validation compares instance IDs, VPC, AZ, type, AMI, private addresses, ENIs,
-EBS volume IDs/types/sizes/IOPS/throughput, relevant route tables and network ACLs.
-Router security groups are included. Contestant server security-group edits
-remain permitted. There must be exactly five non-terminated instances bearing
-the team's `IsuconTeamID` tag, numbered 1 through 5.
+Validation compares GCE instance IDs, zones, machine types, boot images, private IPs,
+network interfaces, boot disk IDs/types/sizes/IOPS/throughput, `can_ip_forward`, tags,
+security-relevant metadata (`enable-oslogin`, `block-project-ssh-keys`,
+`isucon-benchmark-host`), VPC custom routes, and firewall rules. There must be exactly
+five non-terminated instances bearing the team's `isucon_team_id` label, numbered 1
+through 5 (`role=contestant` on 1..4, `role=router` on 5).
 
-On the Router, validation also compares live `tc` qdiscs/classes/filters,
-`nftables`, OS routes/rules, live HAProxy backend destinations/weights, SSH
-configuration, protected Router configuration
-and executable hashes. Counters and transient nftables rule handles are ignored.
-It rejects an installed `ec2-instance-connect`, an enabled
-`AuthorizedKeysCommand`, or non-administration SSH keys under `/home`.
+On the Router, validation also compares live `tc` qdiscs/classes/filters, `nftables`,
+OS routes/rules, live HAProxy backend destinations/weights, SSH configuration, protected
+Router configuration (`/etc/default/instance_configs.cfg`, `/etc/isucon/`, `/etc/netplan/`,
+systemd units), and executable hashes. Counters and transient nftables rule handles are
+ignored. It rejects an active GCE `accounts_daemon` (`google-guest-agent`), an enabled
+`AuthorizedKeysCommand`, or non-`isuadmin` SSH keys under `/home/*/.ssh/authorized_keys`.
 It checks the current state, not historical logins or reverted changes.
-The Instance Connect removal preserves the restriction introduced by PR #355.
 
-The admin restart action schedules a reboot of the Router first, then the four
-servers. The operator's SSH key is used on both hops: an accessible contestant
-server is the jump host and the Router's data ENI is the destination. Public
-Router SSH ingress remains closed. Router registration and EC2 synchronization
-store the data ENI address for this purpose. A missing Router/jump host or failed
-SSH command is recorded as a failed command result, not silently skipped.
-A scheduled reboot's command success does not prove that the instance has booted
+The admin restart action schedules a reboot of the Router first, then the four servers.
+The operator's SSH key (`isuadmin`) is used on both hops: an accessible contestant server
+is the jump host and the Router's `data` VPC IP (`nic1`) is the destination. Public Router
+SSH ingress remains closed to participants. Router registration and GCE synchronization
+(`worker --sync-instances`) store the `data` NIC address for this purpose. A missing Router
+or jump host or a failed SSH command is recorded as a failed command result, not silently
+skipped. A scheduled reboot's command success does not prove that the instance has booted
 again; wait for recovery before starting environment validation.
 
-The environment-check action removes the previous result before each run,
-waits for `envcheck.service` and exposes
-`/var/lib/isucon-envcheck/result.json` in the command output. CloudFormation
-instances also POST a `post-contest` result to the portal. Existing instances do
-not acquire the checker, initial baseline, or revised Router registration merely
-by deploying the portal. Roll out the AMIs/configuration and verify baseline
-collection before using these actions.
+The environment-check action removes the previous result before each run, waits for
+`envcheck.service`, and exposes `/var/lib/isucon-envcheck/result.json` in the command
+output. Instances provisioned by the participant Terraform template also POST a
+`post-contest` result to the portal. Existing instances do not acquire the checker,
+initial baseline, or revised Router registration merely by deploying the portal. Roll out
+the GCE images/configuration and verify baseline collection before using these actions.
 
-Apply portal migrations `009_post_contest.sql` and `010_validation_evidence.sql`,
-and deploy the portal/worker and Supervisor/bench together. The Supervisor passes
-its job-specific evidence credential through `ISUXBENCH_VALIDATION_TOKEN`, never
-through command-line arguments. For infrastructure rollout, use Pulumi and
-redeploy the affected ECS services through ecspresso.
+Apply portal migrations (`migrate` Cloud Run Job) and deploy the portal/worker and
+Supervisor/bench together. The Supervisor passes its job-specific evidence credential
+through `ISUXBENCH_VALIDATION_TOKEN`, never through command-line arguments. For
+infrastructure rollout, use Terraform (`portal/deploy/terraform`) and redeploy affected
+services through `portal/deploy/deploy.sh`.

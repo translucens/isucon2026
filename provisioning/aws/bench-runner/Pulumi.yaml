@@ -1,6 +1,0 @@
-name: isucon2026-bench-runner
-runtime:
-  name: nodejs
-  options:
-    typescript: true
-description: Fargate one-off benchmark runner for benchmark development

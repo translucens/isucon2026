@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+%{ if length(admin_ssh_public_keys) > 0 ~}
+id -u isuadmin >/dev/null 2>&1 || useradd --create-home --shell /bin/bash isuadmin
+printf '%s\n' 'isuadmin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-isuadmin
+chmod 440 /etc/sudoers.d/90-isuadmin
+install -d -m 700 -o isuadmin -g isuadmin /home/isuadmin/.ssh
+printf '%s' '${base64encode("${join("\n", admin_ssh_public_keys)}\n")}' | base64 -d > /home/isuadmin/.ssh/authorized_keys
+chown isuadmin:isuadmin /home/isuadmin/.ssh/authorized_keys
+chmod 600 /home/isuadmin/.ssh/authorized_keys
+%{ endif ~}
+%{ if length(ssh_public_keys) > 0 ~}
+install -d -m 700 -o isucon -g isucon /home/isucon/.ssh
+printf '%s' '${base64encode("${join("\n", ssh_public_keys)}\n")}' | base64 -d > /home/isucon/.ssh/authorized_keys
+chown isucon:isucon /home/isucon/.ssh/authorized_keys
+chmod 600 /home/isucon/.ssh/authorized_keys
+%{ endif ~}
+%{ if is_database ~}
+systemctl enable --now postgresql
+%{ else ~}
+sed -i -e 's/^ISUREAL_REGION=.*/ISUREAL_REGION=${region}/' -e 's/^ISUREAL_DB_HOST=.*/ISUREAL_DB_HOST=${database_ip}/' /home/isucon/env.sh
+systemctl enable --now isureal-go nginx
+%{ if guard_enabled ~}
+systemctl enable --now isureal-guard
+%{ endif ~}
+%{ if guard_stopped ~}
+systemctl disable --now isureal-guard.service || true
+%{ endif ~}
+%{ if early_jpeg_enabled ~}
+printf '%s' '${base64encode(early_jpeg_script)}' | base64 -d | sh
+%{ endif ~}
+%{ endif ~}
+%{ if envcheck_json != "" ~}
+install -d -m 755 /etc/isucon
+printf '%s' '${base64encode(envcheck_json)}' | base64 -d > /etc/isucon/envcheck.json
+chmod 600 /etc/isucon/envcheck.json
+%{ endif ~}

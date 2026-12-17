@@ -1,6 +1,0 @@
-name: isucon2026-shared-supervisor
-runtime:
-  name: nodejs
-  options:
-    typescript: true
-description: Shared Supervisor deployment configuration for ecspresso

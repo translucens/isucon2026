@@ -1,0 +1,61 @@
+# Copy to terraform.tfvars (gitignored) and customize for your dedicated GCP project.
+
+project_id = "isucon2026-contest"
+region     = "asia-northeast1"
+zone       = "asia-northeast1-a"
+
+# Number of team environments (1..15)
+team_count = 1
+
+# Source CIDRs allowed to reach Router ports 443 and 8080 (benchmarker / supervisor IPs)
+client_cidrs = [
+  "203.0.113.10/32",
+]
+
+# Optional: leave empty to use Cloud IAP (`gcloud compute ssh --tunnel-through-iap`) only
+ssh_cidrs = []
+
+# Optional: pin explicit image names/self-links instead of resolving latest image family
+# service_image = "projects/isucon2026-contest/global/images/isucon2026-problem-server-20260101000000"
+# router_image  = "projects/isucon2026-contest/global/images/isucon2026-router-20260101000000"
+
+# Machine types & disks (defaults: c4-highcpu-2 + hyperdisk-balanced)
+service_machine_type     = "c4-highcpu-2"
+asia_machine_type        = "c4-highcpu-2"
+database_machine_type    = "c4-highcpu-2"
+router_machine_type      = "c4-highcpu-2"
+disk_type                = "hyperdisk-balanced"
+database_disk_iops       = 6000
+database_disk_throughput = 200
+
+# Optional per-team controls:
+# disabled_instance_teams  = []
+# independent_tls_teams    = []
+# stopped_teams            = []
+# protected_database_teams = []
+# guard_teams              = []
+# guard_stopped_teams      = []
+# early_jpeg_teams         = []
+# portal_team_ids = {
+#   "1" = 1001
+# }
+# team_ssh_public_keys = {
+#   "1" = ["ssh-ed25519 AAAA... contestant@example"]
+# }
+# team_admin_ssh_public_keys = {
+#   "1" = ["ssh-ed25519 BBBB... operator@example"]
+# }
+# team_images = {
+#   "2" = {
+#     service_image = "projects/isucon2026-contest/global/images/isucon2026-problem-server-..."
+#     router_image  = "projects/isucon2026-contest/global/images/isucon2026-router-..."
+#   }
+# }
+# team_router_machine_types = {
+#   "2" = "c4-highcpu-4"
+# }
+# team_server_machine_types = {
+#   "2" = {
+#     app2 = "c4-highcpu-4"
+#   }
+# }

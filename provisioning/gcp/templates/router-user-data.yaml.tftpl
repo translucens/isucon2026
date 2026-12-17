@@ -1,0 +1,72 @@
+#cloud-config
+write_files:
+%{ if envcheck_json != "" ~}
+  - path: /etc/isucon/envcheck.json
+    encoding: b64
+    permissions: "0600"
+    owner: root:root
+    content: ${base64encode(envcheck_json)}
+  - path: /etc/default/instance_configs.cfg
+    encoding: b64
+    permissions: "0644"
+    owner: root:root
+    content: ${base64encode(guest_agent_lockdown_config)}
+  - path: /etc/ssh/sshd_config.d/99-isucon-router-lockdown.conf
+    encoding: b64
+    permissions: "0644"
+    owner: root:root
+    content: ${base64encode(sshd_lockdown_config)}
+%{ endif ~}
+  - path: /etc/cloud/cloud.cfg.d/99-isucon-router-network.cfg
+    encoding: b64
+    permissions: "0644"
+    owner: root:root
+    content: ${base64encode(router_cloud_init_config)}
+  - path: ${router_data_reconfigure_path}
+    encoding: b64
+    permissions: "0755"
+    owner: root:root
+    content: ${base64encode(router_data_reconfigure_script)}
+  - path: ${router_data_link_service_path}
+    encoding: b64
+    permissions: "0644"
+    owner: root:root
+    content: ${base64encode(router_data_link_service_unit)}
+  - path: ${router_network_script_path}
+    encoding: b64
+    permissions: "0755"
+    owner: root:root
+    content: ${base64encode(router_network_script)}
+  - path: /etc/isucon/router.env
+    encoding: b64
+    permissions: "0640"
+    owner: root:isureal-router
+    content: ${base64encode(router_env)}
+  - path: /etc/isucon/router-control.env
+    encoding: b64
+    permissions: "0640"
+    owner: root:isureal-router
+    content: ${base64encode(router_control_env)}
+  - path: /etc/isucon/haproxy/tls/server.pem
+    encoding: b64
+    permissions: "0640"
+    owner: root:isureal-router
+    content: ${base64encode(tls_pem)}
+runcmd:
+%{ if envcheck_json != "" ~}
+  - "systemctl try-restart google-guest-agent.service || true"
+  - "systemctl daemon-reload"
+  - "systemctl try-restart ssh.service || systemctl try-restart sshd.service || true"
+  - "find /home -mindepth 3 -maxdepth 3 -path '/home/*/.ssh/authorized_keys' ! -path '/home/isuadmin/.ssh/authorized_keys' -delete 2>/dev/null || true"
+%{ endif ~}
+%{ if length(admin_ssh_public_keys) > 0 ~}
+  - "id -u isuadmin >/dev/null 2>&1 || useradd --create-home --shell /bin/bash isuadmin"
+  - "printf '%s\\n' 'isuadmin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-isuadmin"
+  - "chmod 440 /etc/sudoers.d/90-isuadmin"
+  - "install -d -m 700 -o isuadmin -g isuadmin /home/isuadmin/.ssh"
+  - "printf '%s' '${base64encode("${join("\n", admin_ssh_public_keys)}\n")}' | base64 -d > /home/isuadmin/.ssh/authorized_keys"
+  - "chown isuadmin:isuadmin /home/isuadmin/.ssh/authorized_keys"
+  - "chmod 600 /home/isuadmin/.ssh/authorized_keys"
+%{ endif ~}
+  - until ${router_network_script_path} --address ${router_data_ip}/24 --gateway ${router_data_gateway} --mtu ${data_mtu}%{ for cidr in server_subnet_cidrs } --route ${cidr}%{ endfor }; do sleep 5; done
+  - systemctl enable --now isureal-router-control isureal-router isureal-haproxy

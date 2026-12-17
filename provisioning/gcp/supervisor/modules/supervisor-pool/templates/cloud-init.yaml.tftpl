@@ -1,0 +1,126 @@
+#cloud-config
+write_files:
+  - path: /var/lib/supervisor/bench-proxy.sh
+    permissions: "0755"
+    owner: root:root
+    content: |
+      ${indent(6, bench_proxy_script)}
+  - path: /var/lib/supervisor/run-supervisor.sh
+    permissions: "0700"
+    owner: root:root
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      IMAGE=${image_quoted}
+      REGISTRY="$${IMAGE%%/*}"
+      SECRET_PROJECT=${secret_project_quoted}
+      SECRET_ID=${secret_id_quoted}
+      SECRET_VERSION=${secret_version_quoted}
+      SECRET_JSON_KEY=${secret_json_key_quoted}
+
+      METADATA_HEADER="Metadata-Flavor: Google"
+      TOKEN_JSON="$(curl -fsS -H "$METADATA_HEADER" \
+        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token")"
+      ACCESS_TOKEN="$(printf '%s' "$TOKEN_JSON" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')"
+      if [[ -z "$ACCESS_TOKEN" ]]; then
+        echo "failed to fetch access token from GCE Metadata Server" >&2
+        exit 1
+      fi
+
+      # Fetch ISUXPORTAL_BENCH_TOKEN from Secret Manager at boot (never stored in VM metadata or Terraform state).
+      SECRET_URL="https://secretmanager.googleapis.com/v1/projects/$${SECRET_PROJECT}/secrets/$${SECRET_ID}/versions/$${SECRET_VERSION}:access"
+      SECRET_RESP="$(curl -fsS -H "Authorization: Bearer $${ACCESS_TOKEN}" "$SECRET_URL")"
+      SECRET_B64="$(printf '%s' "$SECRET_RESP" | tr -d '\n' | sed -n 's/.*"data":[[:space:]]*"\([^"]*\)".*/\1/p')"
+      if [[ -z "$SECRET_B64" ]]; then
+        echo "failed to decode Secret Manager payload for $${SECRET_ID}" >&2
+        exit 1
+      fi
+      SECRET_RAW="$(printf '%s' "$SECRET_B64" | base64 -d)"
+      if [[ -n "$SECRET_JSON_KEY" ]]; then
+        BENCH_TOKEN="$(printf '%s' "$SECRET_RAW" | tr -d '\n' | sed -n "s/.*\"$${SECRET_JSON_KEY}\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p")"
+      else
+        BENCH_TOKEN="$(printf '%s' "$SECRET_RAW" | tr -d '\r\n')"
+      fi
+      if [[ -z "$BENCH_TOKEN" ]]; then
+        echo "resolved ISUXPORTAL_BENCH_TOKEN is empty" >&2
+        exit 1
+      fi
+
+      # Authenticate Docker to Artifact Registry when pulling from *.pkg.dev or gcr.io.
+      case "$REGISTRY" in
+        *.pkg.dev|gcr.io|*.gcr.io)
+          printf '%s' "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://$${REGISTRY}" >/dev/null
+          ;;
+      esac
+
+      umask 077
+      cat >/run/supervisor.env <<EOF
+      ISUXPORTAL_SUPERVISOR_TOKEN=$${BENCH_TOKEN}
+      ISUXPORTAL_SUPERVISOR_ENDPOINT_URL=${portal_endpoint}
+      ISUXPORTAL_SUPERVISOR_INSTANCE_NAME=${instance_name}
+      ISUXPORTAL_SUPERVISOR_HARD_TIMEOUT=${hard_timeout}
+      ISUXPORTAL_SUPERVISOR_LOG_DIRECTORY=/var/log/isuxportal-supervisor
+      %{ if team_id != null ~}
+      ISUXPORTAL_SUPERVISOR_TEAM_ID=${team_id}
+      %{ endif ~}
+      %{ if benchmark_images != null ~}
+      ISUXBENCH_IMAGES=${benchmark_images}
+      %{ endif ~}
+      %{ if benchmark_image_digests != null ~}
+      ISUXBENCH_IMAGE_DIGESTS=${benchmark_image_digests}
+      %{ endif ~}
+      EOF
+
+      docker pull "$IMAGE" >/dev/null
+
+      %{ if use_bench_proxy ~}
+      exec docker run --rm --init \
+        --name supervisor \
+        --network host \
+        --stop-timeout 120 \
+        --ulimit nofile=100000:100000 \
+        --ulimit nproc=100000:100000 \
+        --log-driver gcplogs \
+        --env-file /run/supervisor.env \
+        -v /var/lib/supervisor/bench-proxy.sh:/usr/local/bin/bench-proxy:ro \
+        "$IMAGE" \
+        /bin/sh /usr/local/bin/bench-proxy
+      %{ else ~}
+      exec docker run --rm --init \
+        --name supervisor \
+        --network host \
+        --stop-timeout 120 \
+        --ulimit nofile=100000:100000 \
+        --ulimit nproc=100000:100000 \
+        --log-driver gcplogs \
+        --env-file /run/supervisor.env \
+        "$IMAGE" \
+        ${direct_command}
+      %{ endif ~}
+  - path: /etc/systemd/system/supervisor.service
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=ISUCON 2026 Benchmark Supervisor
+      After=docker.service network-online.target
+      Requires=docker.service
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      Restart=always
+      RestartSec=5
+      TimeoutStopSec=135
+      ExecStartPre=-/usr/bin/docker rm -f supervisor
+      ExecStart=/var/lib/supervisor/run-supervisor.sh
+      ExecStop=/usr/bin/docker stop -t 120 supervisor
+      ExecStopPost=-/bin/rm -f /run/supervisor.env
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now supervisor.service
