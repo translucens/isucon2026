@@ -27,16 +27,30 @@ mock_provider "google" {
     }
   }
 
-  mock_resource "google_compute_global_address" {
+  mock_resource "google_compute_address" {
     defaults = {
-      address = "34.111.222.33"
+      id        = "projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
+      address   = "34.84.10.20"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
     }
   }
 
-  mock_resource "google_compute_address" {
+  mock_resource "google_certificate_manager_dns_authorization" {
     defaults = {
-      address   = "34.84.10.20"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/addresses/nat"
+      id = "projects/isucon-portal-test/locations/asia-northeast1/dnsAuthorizations/portal-test-dns-auth"
+      dns_resource_record = [
+        {
+          name = "_acme-challenge.portal.example.com."
+          type = "CNAME"
+          data = "mock-auth.authorize.certificatemanager.goog."
+        }
+      ]
+    }
+  }
+
+  mock_resource "google_certificate_manager_certificate" {
+    defaults = {
+      id = "projects/isucon-portal-test/locations/asia-northeast1/certificates/portal-test-cert"
     }
   }
 
@@ -48,6 +62,7 @@ mock_provider "google" {
   }
 }
 
+mock_provider "google-beta" {}
 mock_provider "random" {}
 
 variables {
@@ -74,7 +89,7 @@ run "external_dns_existing_cert_and_standby" {
 
   variables {
     dns_management          = "external"
-    existing_certificate_id = "projects/isucon-portal-test/global/sslCertificates/existing-cert"
+    existing_certificate_id = "projects/isucon-portal-test/regions/asia-northeast1/sslCertificates/existing-cert"
     standby                 = true
     enable_bot              = true
     enable_bot_in_standby   = false
@@ -85,23 +100,23 @@ run "external_dns_existing_cert_and_standby" {
   }
 
   assert {
-    condition     = length(google_dns_record_set.portal) == 0
+    condition     = length(google_dns_record_set.portal) == 0 && length(google_dns_record_set.cert_dns_auth) == 0
     error_message = "External DNS mode must not create Cloud DNS records."
   }
 
   assert {
-    condition     = length(google_compute_managed_ssl_certificate.portal) == 0
-    error_message = "Existing certificate mode must not create a new managed SSL certificate."
+    condition     = length(google_certificate_manager_dns_authorization.portal) == 0 && length(google_certificate_manager_certificate.portal) == 0
+    error_message = "Existing certificate mode must not create regional Certificate Manager resources."
   }
 
   assert {
-    condition     = google_compute_target_https_proxy.portal.ssl_certificates[0] == "projects/isucon-portal-test/global/sslCertificates/existing-cert"
-    error_message = "HTTPS proxy must attach existing_certificate_id."
+    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates[0] == "projects/isucon-portal-test/regions/asia-northeast1/sslCertificates/existing-cert" && google_compute_region_target_https_proxy.portal.certificate_manager_certificates == null
+    error_message = "Regional HTTPS proxy must attach regional Compute SSL existing_certificate_id via ssl_certificates."
   }
 
   assert {
-    condition     = length(google_compute_security_policy.portal) == 0
-    error_message = "Disabling enable_cloud_armor must omit the security policy."
+    condition     = length(google_compute_region_security_policy.portal) == 0 && google_compute_region_backend_service.portal.security_policy == null
+    error_message = "Disabling enable_cloud_armor must omit the regional security policy."
   }
 
   assert {
@@ -122,6 +137,25 @@ run "external_dns_existing_cert_and_standby" {
   assert {
     condition     = length(google_monitoring_notification_channel.email) == 1
     error_message = "Setting alert_email_address must create an email notification channel."
+  }
+}
+
+run "external_dns_existing_cert_manager_cert" {
+  command = plan
+
+  variables {
+    dns_management          = "external"
+    existing_certificate_id = "projects/isucon-portal-test/locations/asia-northeast1/certificates/existing-cm-cert"
+  }
+
+  assert {
+    condition     = length(google_certificate_manager_dns_authorization.portal) == 0 && length(google_certificate_manager_certificate.portal) == 0
+    error_message = "Reusing an existing regional Certificate Manager certificate must not create new Certificate Manager resources."
+  }
+
+  assert {
+    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates == null && google_compute_region_target_https_proxy.portal.certificate_manager_certificates[0] == "//certificatemanager.googleapis.com/projects/isucon-portal-test/locations/asia-northeast1/certificates/existing-cm-cert"
+    error_message = "Regional HTTPS proxy must attach regional Certificate Manager existing_certificate_id via certificate_manager_certificates."
   }
 }
 
@@ -165,6 +199,11 @@ run "normal_mode_with_bot_and_redis_tls" {
   assert {
     condition     = google_compute_region_instance_group_manager.services["worker"].target_size == 1 && google_compute_region_instance_group_manager.services["notifyloop"].target_size == 1 && google_compute_region_instance_group_manager.services["bot"].target_size == 1
     error_message = "Normal mode with enable_bot must set target_size to 1 for worker, notifyloop, and bot."
+  }
+
+  assert {
+    condition     = length(google_certificate_manager_dns_authorization.portal) == 1 && length(google_dns_record_set.cert_dns_auth) == 0 && output.dns_authorization_record != null && output.dns_authorization_record.type == "CNAME"
+    error_message = "External DNS managed cert mode must omit Cloud DNS records and export dns_authorization_record for out-of-band setup."
   }
 
   assert {

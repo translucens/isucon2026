@@ -126,7 +126,7 @@ resource "google_cloud_run_v2_service" "portal" {
   ]
 }
 
-# Public traffic enters only via Global External Application LB (enforced by ingress above).
+# Public traffic enters only via Regional External Application LB (enforced by ingress above).
 resource "google_cloud_run_v2_service_iam_member" "portal_public_invoker" {
   project  = var.project_id
   location = var.region

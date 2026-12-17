@@ -7,7 +7,7 @@
 
 ```mermaid
 flowchart LR
-  Browser[ブラウザ / supervisor] --> LB[Global External Application LB\nHTTPS + Cloud Armor]
+  Browser[ブラウザ / supervisor] --> LB[Regional External Application LB\nHTTPS + Regional Cloud Armor]
   LB --> Web[portal / Cloud Run v2\nmin 2〜max 10]
   subgraph VPC[専用 VPC 10.26.0.0/16 / asia-northeast1]
     Web
@@ -85,9 +85,9 @@ Artifact Registry のリポジトリは `immutable_tags = true` のため、コ�
 
 ### 外部 DNS と既存 SSL 証明書
 
-- 既定 (`dns_management = "cloud_dns"`) では Google-managed SSL 証明書と Cloud DNS の `A` レコードを作成します。
-- DNS を外部管理する場合は `dns_management = "external"` を指定します。Cloud DNS レコードは作成されないため、外部 DNS で `domain_name` の `A` レコードを Terraform output `load_balancer_ip` に向けてください。
-- 既存の GCP SSL 証明書 / Certificate Manager 証明書を再利用する場合は `existing_certificate_id` を指定します。
+- 既定 (`dns_management = "cloud_dns"`) では Regional Certificate Manager の Google-managed 証明書（DNS 認証）を作成し、Cloud DNS に `A` レコードおよび DNS 認証用の `CNAME` レコードを自動作成します。
+- DNS を外部管理する場合は `dns_management = "external"` を指定します。Cloud DNS レコードは作成されないため、外部 DNS で `domain_name` の `A` レコードを Terraform output `load_balancer_ip` に向け、Google-managed 証明書を使う場合は Terraform output `dns_authorization_record` の `CNAME` レコードも設定してください。
+- 既存のリージョナル Compute SSL 証明書（`projects/<project>/regions/<region>/sslCertificates/<name>`）またはリージョナル Certificate Manager 証明書（`projects/<project>/locations/<region>/certificates/<name>`）を再利用する場合は `existing_certificate_id` を指定します。
 
 ### 既存イメージの再デプロイ・切り戻し
 

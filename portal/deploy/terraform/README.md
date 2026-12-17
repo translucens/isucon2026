@@ -5,8 +5,8 @@ See [deploy README](../README.md) for the full architecture and release sequence
 
 ## Resources Provisioned
 
-- **Required GCP APIs** (`versions.tf`): Cloud Run, Compute Engine, Cloud SQL Admin, Memorystore for Redis, Secret Manager, Artifact Registry, Service Networking, Cloud DNS, Cloud Monitoring, IAM, IAM Credentials, STS.
-- **Network** (`network.tf`): Dedicated VPC (`10.26.0.0/16`), regional subnet with Private Google Access, Private Service Access peering (`/20`), Cloud Router, Cloud NAT with reserved static external IPs (`nat_public_ips`), and restrictive MIG firewall rules (deny unsolicited ingress, allow IAP SSH).
+- **Required GCP APIs** (`versions.tf`): Cloud Run, Compute Engine, Certificate Manager, Cloud SQL Admin, Memorystore for Redis, Secret Manager, Artifact Registry, Service Networking, Cloud DNS, Cloud Monitoring, IAM, IAM Credentials, STS.
+- **Network** (`network.tf`): Dedicated VPC (`10.26.0.0/16`), regional subnet with Private Google Access (`10.26.0.0/20`), Private Service Access peering (`/20`), regional proxy-only subnet (`REGIONAL_MANAGED_PROXY`, default `10.26.32.0/23`), Cloud Router, Cloud NAT with reserved static external IPs (`nat_public_ips`), and restrictive MIG firewall rules (deny unsolicited ingress, allow IAP SSH).
 - **Data** (`database.tf`): Cloud SQL for PostgreSQL 17 (`REGIONAL` HA, private IP only, `ENCRYPTED_ONLY`, 14-day backups + PITR, deletion protection) and Memorystore for Redis 7.2 (`STANDARD_HA`, private service access, RDB persistence).
 - **Storage & Registry** (`storage.tf`): Artifact Registry Docker repository (`immutable_tags = true`), public-read-only-under-`avatars/` GCS bucket with CORS, private config GCS bucket (`public_access_prevention = "enforced"`), and non-secret `infra.json` consumed by `../deploy.sh`.
 - **Secrets** (`secrets.tf`): Google Secret Manager containers for each key in `var.secret_keys`, `${var.name}-admin-ssh-key`, and Terraform-generated `${var.name}-db-password`. Secret values for application keys and the SSH key are NEVER stored in Terraform state or tfvars.
@@ -15,8 +15,8 @@ See [deploy README](../README.md) for the full architecture and release sequence
   - `portal`: Cloud Run v2 Service (`:8081`, `/site/sha` probes, Direct VPC Egress, `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`).
   - `migrate`: Cloud Run v2 Job (`./bin/migrate`, Direct VPC Egress, DB password + optional conditional rehearsal snapshot read only).
   - `worker`, `notifyloop`, `bot`: GCE Regional Managed Instance Groups on Container-Optimized OS (private IP only, read-only container rootfs, secrets fetched from Secret Manager at container startup, `max_surge_fixed = 0` for singletons `bot` and `notifyloop`).
-- **Load Balancing & DNS** (`loadbalancer.tf`): Global External Application Load Balancer, Serverless NEG, optional Cloud Armor adaptive DDoS policy, Google-managed or existing SSL certificate, TLS 1.2+ SSL policy, HTTP->HTTPS 301 redirect, and optional Cloud DNS `A` record.
-- **Monitoring** (`monitoring.tf`): Cloud Monitoring alert policies for LB 5xx, Cloud Run latency, Cloud Run active instances, Cloud SQL CPU, and Cloud SQL memory.
+- **Load Balancing & DNS** (`loadbalancer.tf`): Regional External Application Load Balancer (`EXTERNAL_MANAGED`), Serverless NEG, optional regional Cloud Armor (`CLOUD_ARMOR`) security policy, regional Google-managed Certificate Manager certificate (DNS authorization) or existing regional SSL / Certificate Manager certificate, regional TLS 1.2+ SSL policy, HTTP->HTTPS 301 redirect, and optional Cloud DNS `A` and DNS authorization `CNAME` records.
+- **Monitoring** (`monitoring.tf`): Cloud Monitoring alert policies for Regional LB 5xx, Cloud Run latency, Cloud Run active instances, Cloud SQL CPU, and Cloud SQL memory.
 
 ## Usage
 

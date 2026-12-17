@@ -4,13 +4,18 @@ output "url" {
 }
 
 output "load_balancer_ip" {
-  description = "Global External Application Load Balancer static IPv4 address."
-  value       = google_compute_global_address.portal.address
+  description = "Regional External Application Load Balancer static IPv4 address."
+  value       = google_compute_address.portal.address
 }
 
 output "ssl_certificate_id" {
-  description = "SSL certificate resource ID attached to the HTTPS proxy."
+  description = "Regional SSL certificate or Certificate Manager certificate resource ID attached to the HTTPS proxy."
   value       = local.ssl_certificate_id
+}
+
+output "dns_authorization_record" {
+  description = "DNS authorization record required to validate the regional Google-managed Certificate Manager certificate (created automatically in Cloud DNS when dns_management is \"cloud_dns\"; configure out-of-band when \"external\"). Null when existing_certificate_id is set."
+  value       = try(google_certificate_manager_dns_authorization.portal[0].dns_resource_record[0], null)
 }
 
 output "artifact_registry_repository" {
@@ -41,6 +46,11 @@ output "vpc_id" {
 output "subnet_id" {
   description = "Portal regional subnetwork ID."
   value       = google_compute_subnetwork.portal.id
+}
+
+output "proxy_only_subnet_id" {
+  description = "Regional proxy-only subnetwork ID for the External Application Load Balancer."
+  value       = google_compute_subnetwork.proxy_only.id
 }
 
 output "nat_public_ips" {

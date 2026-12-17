@@ -8,6 +8,7 @@ locals {
   required_apis = [
     "run.googleapis.com",
     "compute.googleapis.com",
+    "certificatemanager.googleapis.com",
     "sqladmin.googleapis.com",
     "redis.googleapis.com",
     "secretmanager.googleapis.com",
@@ -22,16 +23,18 @@ locals {
 
   workloads = toset(["portal", "worker", "notifyloop", "bot", "migrate"])
 
-  # Derive non-overlapping /20 ranges inside var.vpc_cidr (/16):
+  # Derive non-overlapping ranges inside var.vpc_cidr (/16):
   # - primary subnet: x.y.0.0/20 (Cloud Run Direct VPC Egress + GCE COS MIGs)
   # - Private Service Access peering range: x.y.16.0/20 (Cloud SQL + Memorystore)
-  subnet_cidr     = cidrsubnet(var.vpc_cidr, 4, 0)
-  psa_cidr        = cidrsubnet(var.vpc_cidr, 4, 1)
-  psa_address     = split("/", local.psa_cidr)[0]
-  psa_prefix_len  = tonumber(split("/", local.psa_cidr)[1])
-  redis_scheme    = var.redis_transit_encryption_mode == "SERVER_AUTHENTICATION" ? "rediss" : "redis"
-  repository_host = "${var.region}-docker.pkg.dev"
-  repository_url  = "${local.repository_host}/${var.project_id}/${google_artifact_registry_repository.portal.repository_id}/${var.name}"
+  # - proxy-only subnet: x.y.32.0/23 default (Regional External Application LB Envoy proxies)
+  subnet_cidr            = cidrsubnet(var.vpc_cidr, 4, 0)
+  psa_cidr               = cidrsubnet(var.vpc_cidr, 4, 1)
+  proxy_only_subnet_cidr = var.proxy_only_subnet_cidr != "" ? var.proxy_only_subnet_cidr : cidrsubnet(var.vpc_cidr, 7, 16)
+  psa_address            = split("/", local.psa_cidr)[0]
+  psa_prefix_len         = tonumber(split("/", local.psa_cidr)[1])
+  redis_scheme           = var.redis_transit_encryption_mode == "SERVER_AUTHENTICATION" ? "rediss" : "redis"
+  repository_host        = "${var.region}-docker.pkg.dev"
+  repository_url         = "${local.repository_host}/${var.project_id}/${google_artifact_registry_repository.portal.repository_id}/${var.name}"
 
   # Secret ID mapping: lowercase-hyphenated GCP Secret Manager IDs per env var key.
   secret_id_by_key = {

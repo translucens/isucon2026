@@ -16,6 +16,17 @@ resource "google_compute_subnetwork" "portal" {
   private_ip_google_access = true
 }
 
+# Mandatory regional proxy-only subnet for the Regional External Application Load Balancer.
+resource "google_compute_subnetwork" "proxy_only" {
+  name          = "${var.name}-proxy-only-subnet"
+  project       = var.project_id
+  region        = var.region
+  network       = google_compute_network.portal.id
+  ip_cidr_range = local.proxy_only_subnet_cidr
+  purpose       = "REGIONAL_MANAGED_PROXY"
+  role          = "ACTIVE"
+}
+
 # Private Service Access peering range for Cloud SQL and Memorystore for Redis.
 resource "google_compute_global_address" "private_service_access" {
   name          = "${var.name}-psa-range"

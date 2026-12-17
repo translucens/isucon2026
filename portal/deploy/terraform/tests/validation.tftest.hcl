@@ -1,4 +1,5 @@
 mock_provider "google" {}
+mock_provider "google-beta" {}
 mock_provider "random" {}
 
 variables {
@@ -117,4 +118,34 @@ run "reject_invalid_redis_database" {
   }
 
   expect_failures = [var.redis_database]
+}
+
+run "reject_global_ssl_certificate_id" {
+  command = plan
+
+  variables {
+    existing_certificate_id = "projects/isucon-portal-test/global/sslCertificates/global-cert"
+  }
+
+  expect_failures = [var.existing_certificate_id]
+}
+
+run "reject_wrong_region_certificate_id" {
+  command = plan
+
+  variables {
+    existing_certificate_id = "projects/isucon-portal-test/locations/us-central1/certificates/other-region"
+  }
+
+  expect_failures = [var.existing_certificate_id]
+}
+
+run "reject_too_small_proxy_only_subnet_cidr" {
+  command = plan
+
+  variables {
+    proxy_only_subnet_cidr = "10.26.32.0/28"
+  }
+
+  expect_failures = [var.proxy_only_subnet_cidr]
 }

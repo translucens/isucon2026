@@ -55,6 +55,26 @@ variable "vpc_cidr" {
   }
 }
 
+variable "proxy_only_subnet_cidr" {
+  description = "Optional IPv4 CIDR for the regional proxy-only subnet (REGIONAL_MANAGED_PROXY). Defaults to cidrsubnet(var.vpc_cidr, 7, 16) (e.g. 10.26.32.0/23)."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = (
+      var.proxy_only_subnet_cidr == "" ||
+      try(
+        can(regex("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$", var.proxy_only_subnet_cidr)) &&
+        can(cidrhost(var.proxy_only_subnet_cidr, 0)) &&
+        tonumber(split("/", var.proxy_only_subnet_cidr)[1]) >= 16 &&
+        tonumber(split("/", var.proxy_only_subnet_cidr)[1]) <= 26,
+        false
+      )
+    )
+    error_message = "proxy_only_subnet_cidr must be empty or a valid IPv4 CIDR block with prefix length between /16 and /26 (e.g. 10.26.32.0/23)."
+  }
+}
+
 variable "nat_ip_count" {
   description = "Number of static external IP addresses reserved for Cloud NAT egress (1 or 2)."
   type        = number
@@ -77,7 +97,7 @@ variable "domain_name" {
 }
 
 variable "dns_management" {
-  description = "DNS management mode: cloud_dns creates a Cloud DNS A record; external leaves DNS records outside Terraform."
+  description = "DNS management mode: cloud_dns creates Cloud DNS A and Certificate Manager DNS authorization records; external leaves DNS records outside Terraform."
   type        = string
   default     = "cloud_dns"
 
@@ -99,22 +119,22 @@ variable "cloud_dns_zone_name" {
 }
 
 variable "existing_certificate_id" {
-  description = "Optional existing GCP SSL certificate resource ID/self_link to reuse instead of creating a Google-managed certificate."
+  description = "Optional existing regional GCP Compute SSL certificate (regions/<region>/sslCertificates/<name>) or regional Certificate Manager certificate (locations/<region>/certificates/<name>) resource ID/self_link to reuse instead of creating a regional Google-managed Certificate Manager certificate."
   type        = string
   default     = ""
 
   validation {
     condition = (
       var.existing_certificate_id == "" ||
-      can(regex("^(https://www\\.googleapis\\.com/compute/v1/)?projects/[a-z0-9-]+/global/sslCertificates/[a-z0-9-]+$", var.existing_certificate_id)) ||
-      can(regex("^//certificatemanager\\.googleapis\\.com/projects/[a-z0-9-]+/locations/global/certificates/[a-z0-9-]+$", var.existing_certificate_id))
+      can(regex("^(https://www\\.googleapis\\.com/compute/v1/)?projects/[a-z0-9-]+/regions/${var.region}/sslCertificates/[a-z0-9-]+$", var.existing_certificate_id)) ||
+      can(regex("^(//certificatemanager\\.googleapis\\.com/)?projects/[a-z0-9-]+/locations/${var.region}/certificates/[a-z0-9-]+$", var.existing_certificate_id))
     )
-    error_message = "existing_certificate_id must be a GCP global SSL certificate or Certificate Manager resource ID."
+    error_message = "existing_certificate_id must be a regional Compute SSL certificate (projects/<project>/regions/<region>/sslCertificates/<name>) or regional Certificate Manager certificate (projects/<project>/locations/<region>/certificates/<name>) in var.region."
   }
 }
 
 variable "enable_cloud_armor" {
-  description = "Attach a Cloud Armor security policy with adaptive DDoS defense to the portal backend service."
+  description = "Attach a regional Cloud Armor security policy (CLOUD_ARMOR) to the portal regional backend service."
   type        = bool
   default     = true
 }

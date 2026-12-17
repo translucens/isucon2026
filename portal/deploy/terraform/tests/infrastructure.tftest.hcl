@@ -27,16 +27,37 @@ mock_provider "google" {
     }
   }
 
-  mock_resource "google_compute_global_address" {
+  mock_resource "google_compute_address" {
     defaults = {
-      address = "34.111.222.33"
+      id        = "projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
+      address   = "34.84.10.20"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
     }
   }
 
-  mock_resource "google_compute_address" {
+  mock_resource "google_compute_region_security_policy" {
     defaults = {
-      address   = "34.84.10.20"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/addresses/nat"
+      id        = "projects/isucon-portal-test/regions/asia-northeast1/securityPolicies/portal-test-armor"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/securityPolicies/portal-test-armor"
+    }
+  }
+
+  mock_resource "google_certificate_manager_dns_authorization" {
+    defaults = {
+      id = "projects/isucon-portal-test/locations/asia-northeast1/dnsAuthorizations/portal-test-dns-auth"
+      dns_resource_record = [
+        {
+          name = "_acme-challenge.portal.example.com."
+          type = "CNAME"
+          data = "mock-auth.authorize.certificatemanager.goog."
+        }
+      ]
+    }
+  }
+
+  mock_resource "google_certificate_manager_certificate" {
+    defaults = {
+      id = "projects/isucon-portal-test/locations/asia-northeast1/certificates/portal-test-cert"
     }
   }
 
@@ -50,6 +71,15 @@ mock_provider "google" {
   mock_resource "google_iam_workload_identity_pool" {
     defaults = {
       name = "projects/123456789/locations/global/workloadIdentityPools/portal-test-github"
+    }
+  }
+}
+
+mock_provider "google-beta" {
+  mock_resource "google_compute_region_backend_service" {
+    defaults = {
+      id        = "projects/isucon-portal-test/regions/asia-northeast1/backendServices/portal-test-backend"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/backendServices/portal-test-backend"
     }
   }
 }
@@ -97,6 +127,16 @@ run "default_infrastructure_and_security_invariants" {
   assert {
     condition     = google_compute_subnetwork.portal.private_ip_google_access == true
     error_message = "Portal subnet must enable Private Google Access."
+  }
+
+  assert {
+    condition     = google_compute_subnetwork.proxy_only.purpose == "REGIONAL_MANAGED_PROXY" && google_compute_subnetwork.proxy_only.role == "ACTIVE" && google_compute_subnetwork.proxy_only.ip_cidr_range == "10.26.32.0/23" && google_compute_subnetwork.proxy_only.region == "asia-northeast1"
+    error_message = "Regional proxy-only subnet must use REGIONAL_MANAGED_PROXY, ACTIVE role, and non-overlapping 10.26.32.0/23 CIDR."
+  }
+
+  assert {
+    condition     = contains(keys(google_project_service.apis), "certificatemanager.googleapis.com")
+    error_message = "Certificate Manager API must be enabled for regional Google-managed certificates."
   }
 
   assert {
@@ -278,20 +318,50 @@ run "default_infrastructure_and_security_invariants" {
     error_message = "All GCE COS MIG instances must be private-IP only (no access_config)."
   }
 
-  # Load Balancer, Cloud Armor, Managed SSL, Cloud DNS
+  # Regional External Application LB, Regional Cloud Armor, Regional Certificate Manager, Cloud DNS
   assert {
-    condition     = length(google_compute_security_policy.portal) == 1
-    error_message = "Cloud Armor policy must be created by default."
+    condition     = google_compute_address.portal.region == "asia-northeast1" && google_compute_address.portal.address_type == "EXTERNAL"
+    error_message = "Portal LB IP must be a regional external IPv4 address."
   }
 
   assert {
-    condition     = length(google_compute_managed_ssl_certificate.portal) == 1
-    error_message = "Google-managed SSL certificate must be created when existing_certificate_id is empty."
+    condition     = length(google_compute_region_security_policy.portal) == 1 && google_compute_region_security_policy.portal[0].type == "CLOUD_ARMOR" && google_compute_region_security_policy.portal[0].region == "asia-northeast1"
+    error_message = "Regional Cloud Armor policy must be created by default."
+  }
+
+  assert {
+    condition     = google_compute_region_backend_service.portal.region == "asia-northeast1" && google_compute_region_backend_service.portal.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_region_backend_service.portal.security_policy == google_compute_region_security_policy.portal[0].id
+    error_message = "Regional backend service must use EXTERNAL_MANAGED and attach the regional Cloud Armor policy."
+  }
+
+  assert {
+    condition     = length(google_certificate_manager_dns_authorization.portal) == 1 && google_certificate_manager_dns_authorization.portal[0].location == "asia-northeast1" && length(google_certificate_manager_certificate.portal) == 1 && google_certificate_manager_certificate.portal[0].location == "asia-northeast1"
+    error_message = "Regional Certificate Manager DNS authorization and managed certificate must be created when existing_certificate_id is empty."
+  }
+
+  assert {
+    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates == null && google_compute_region_target_https_proxy.portal.certificate_manager_certificates[0] == "//certificatemanager.googleapis.com/projects/isucon-portal-test/locations/asia-northeast1/certificates/portal-test-cert"
+    error_message = "Regional HTTPS proxy must attach the regional Certificate Manager certificate."
+  }
+
+  assert {
+    condition     = google_compute_forwarding_rule.https.region == "asia-northeast1" && google_compute_forwarding_rule.https.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_forwarding_rule.https.port_range == "443" && google_compute_forwarding_rule.https.network == google_compute_network.portal.id && google_compute_forwarding_rule.http.region == "asia-northeast1" && google_compute_forwarding_rule.http.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_forwarding_rule.http.port_range == "80" && google_compute_forwarding_rule.http.network == google_compute_network.portal.id
+    error_message = "HTTPS and HTTP forwarding rules must be regional EXTERNAL_MANAGED rules on the portal VPC."
   }
 
   assert {
     condition     = length(google_dns_record_set.portal) == 1 && google_dns_record_set.portal[0].name == "portal.example.com."
     error_message = "Cloud DNS A record must be created when dns_management is cloud_dns."
+  }
+
+  assert {
+    condition     = length(google_dns_record_set.cert_dns_auth) == 1 && google_dns_record_set.cert_dns_auth[0].name == "_acme-challenge.portal.example.com." && google_dns_record_set.cert_dns_auth[0].type == "CNAME"
+    error_message = "Cloud DNS authorization CNAME record must be created when dns_management is cloud_dns and using managed certificates."
+  }
+
+  assert {
+    condition     = strcontains(google_monitoring_alert_policy.lb_5xx.conditions[0].condition_threshold[0].filter, "loadbalancing.googleapis.com/https/external/regional/request_count") && strcontains(google_monitoring_alert_policy.lb_5xx.conditions[0].condition_threshold[0].filter, "http_external_regional_lb_rule")
+    error_message = "LB 5xx alert policy must monitor regional external Application LB metrics."
   }
 
   # GitHub WIF binding

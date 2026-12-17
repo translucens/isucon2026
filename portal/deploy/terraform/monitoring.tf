@@ -29,7 +29,7 @@ resource "google_monitoring_alert_policy" "lb_5xx" {
     display_name = "Portal Load Balancer 5xx count >= 10"
 
     condition_threshold {
-      filter          = "metric.type=\"loadbalancing.googleapis.com/https/request_count\" AND resource.type=\"https_lb_rule\" AND resource.label.url_map_name=\"${google_compute_url_map.portal.name}\" AND metric.label.response_code_class=\"500\""
+      filter          = "metric.type=\"loadbalancing.googleapis.com/https/external/regional/request_count\" AND resource.type=\"http_external_regional_lb_rule\" AND resource.label.url_map_name=\"${google_compute_region_url_map.portal.name}\" AND metric.label.response_code_class=\"500\""
       duration        = "120s"
       comparison      = "COMPARISON_GT"
       threshold_value = 9

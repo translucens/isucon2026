@@ -51,7 +51,7 @@ DNSの変更前に、旧レコードの種別、値、設定TTL、AAAAの有無�
 リゾルバが返す残存TTLと、設定されているTTLを区別してください。
 DNSの変更は担当者の判断で行います。
 
-外部DNSから Global External Application Load Balancer へ向ける場合、対象レコードを Terraform の `load_balancer_ip` へ向けます（Cloud DNS を使う場合は `dns_management = "cloud_dns"` で管理します）。
+外部DNSから Regional External Application Load Balancer (`EXTERNAL_MANAGED`) へ向ける場合、対象レコードを Terraform の `load_balancer_ip` へ向けます（Google-managed 証明書を外部DNSで使う場合は `dns_authorization_record` の CNAME レコードも設定します。Cloud DNS を使う場合は `dns_management = "cloud_dns"` で管理します）。
 CNAME を使う場合、同じ名前のAレコードと共存させません。
 ALIAS や外部転送を使う場合も、管理API上の転送先とA/AAAAの解決結果を確認します。
 
