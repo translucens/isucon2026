@@ -62,14 +62,10 @@ class AgentInstructionsTest(unittest.TestCase):
             (ANSIBLE / "roles/agent-instructions/defaults/main.yml").read_text()
         )
         paths = defaults["agent_instructions_paths"]
-        self.assertEqual(len(paths), 15)
+        self.assertEqual(len(paths), 9)
         self.assertEqual(
             [path for path in paths if path.startswith("webapp/")],
-            ["webapp/AGENTS.md"]
-            + [
-                f"webapp/{lang}/AGENTS.md"
-                for lang in ("go", "ruby", "rust", "python", "php", "perl", "nodejs")
-            ],
+            ["webapp/AGENTS.md", "webapp/go/AGENTS.md"],
         )
 
     def test_deployment_and_idempotence(self):
@@ -82,10 +78,7 @@ class AgentInstructionsTest(unittest.TestCase):
             ".pi/agent/AGENTS.md",
             "AGENTS.md",
             "webapp/AGENTS.md",
-            *(
-                f"webapp/{lang}/AGENTS.md"
-                for lang in ("go", "ruby", "rust", "python", "php", "perl", "nodejs")
-            ),
+            "webapp/go/AGENTS.md",
         }
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

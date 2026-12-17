@@ -108,7 +108,7 @@ func TestRunBansInvalidImagesAndSignaturesSeparately(t *testing.T) {
 	base := time.Unix(1_800_000_000, 0)
 	line := func(action string, status int, ip string, offset time.Duration, abuse string) string {
 		message := `{"level":"info","action":"` + action + `","status":` + strconv.Itoa(status) + `,"ip":"` + ip + `","abuse":"` + abuse + `"}`
-		return journalLine(t, "isureal-rust.service", message, base.Add(offset))
+		return journalLine(t, "isureal-go.service", message, base.Add(offset))
 	}
 	journal := strings.Join([]string{
 		line("put_profile_image", 400, "192.0.2.1", 0, "invalid_image"),
@@ -149,9 +149,9 @@ func TestRunReadsOnlyMatchingUnits(t *testing.T) {
 		lines = append(lines, journalLine(t, unit, loginFailure(ip), base.Add(time.Duration(len(lines))*time.Millisecond)))
 	}
 	for i := range 5 {
-		// 言語の実装を切り替えても、同じ IP の失敗は続けて数える。
-		add([]string{"isureal-go.service", "isureal-rust.service"}[i%2], "203.0.113.7")
-		add("isureal-python.service", "203.0.113.8")
+		// unit 名がパターンに合えば、別名でも同じ IP の失敗は続けて数える。
+		add([]string{"isureal-go.service", "isureal-app.service"}[i%2], "203.0.113.7")
+		add("isureal-custom.service", "203.0.113.8")
 		// guard 自身、パターンに合わない unit、unit のないログは数えない。
 		add("isureal-guard.service", "198.51.100.1")
 		add("nginx.service", "198.51.100.2")

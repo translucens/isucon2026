@@ -17,24 +17,11 @@ from pathlib import PurePosixPath
 
 MARKER = "作問"
 
-# 各言語の実装の慣習（Go、Ruby、Rust、Python、PHP、Perl、Node.js）。ディレクトリは階層を問わず中身ごと除く
-TEST_DIRS = {"test", "tests", "testdata", "t", "spec", "__tests__"}
-TEST_FILES = (
-    "*_test.go",
-    "*_test.rb",
-    "*_spec.rb",
-    "test_*.py",
-    "*_test.py",
-    "conftest.py",
-    "*Test.php",
-    "*.t",
-    "*.test.ts",
-    "*.test.js",
-    "*.spec.ts",
-    "*.spec.js",
-)
+# Go・SQL などの配布対象に含まれるテストディレクトリ（階層を問わず中身ごと除く）とテストファイル
+TEST_DIRS = {"test", "tests", "testdata"}
+TEST_FILES = ("*_test.go",)
 
-# 行コメントの [作問] だけを扱う。// は Go・Rust・PHP・JS、# は Ruby・Python・Perl・PHP、-- は SQL
+# 行コメントの [作問] だけを扱う。// は Go、# はシェルや設定ファイル、-- は SQL
 COMMENT = re.compile(r"(.*?)[ \t]*(?://|#|--)[ \t]*\[作問\].*")
 
 

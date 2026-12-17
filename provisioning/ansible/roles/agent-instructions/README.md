@@ -12,12 +12,12 @@ paths relative to `/home/isucon`:
 | GitHub Copilot CLI         | `.copilot/copilot-instructions.md`                                                        |
 | OpenCode                   | `.config/opencode/AGENTS.md`                                                              |
 | Pi                         | `.pi/agent/AGENTS.md`                                                                     |
-| Cursor CLI (project scope) | `AGENTS.md`, `webapp/AGENTS.md`, `webapp/{go,ruby,rust,python,php,perl,nodejs}/AGENTS.md` |
+| Cursor CLI (project scope) | `AGENTS.md`, `webapp/AGENTS.md`, `webapp/go/AGENTS.md`                                    |
 
 Cursor's documented file support is project-scoped, not a global user file. The
-copies cover launches from the home directory, webapp root, and each supplied
-language directory. This does not provide global coverage for arbitrary
-workspaces. Place an `AGENTS.md` in a workspace when needed.
+copies cover launches from the home directory, webapp root, and the Go webapp
+directory. This does not provide global coverage for arbitrary workspaces. Place
+an `AGENTS.md` in a workspace when needed.
 
 These paths assume default agent configuration directories. Overrides such as
 `CODEX_HOME`, `COPILOT_HOME`, or `PI_CODING_AGENT_DIR` require copying the file
@@ -25,9 +25,9 @@ to the configured location. The role does not install agents or credentials and
 does not configure root or the Router image.
 
 Edit the common source file to update the baked instructions, then build with
-`make ami ROLE=problem-server`. Rebuilding an AMI does not update existing
-servers. Participants can edit their copies; rerunning this role overwrites
-those edits.
+`make image ROLE=problem-server`. Rebuilding the GCE image does not update
+existing servers. Participants can edit their copies; rerunning this role
+overwrites those edits.
 
 ## Validation
 

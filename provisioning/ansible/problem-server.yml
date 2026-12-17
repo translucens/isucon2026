@@ -8,19 +8,13 @@
     - envcheck
     - isucon-user
     - golang
-    - ruby
-    - rust
-    - python
-    - php
-    - perl
-    - nodejs
     - postgresql
     - nginx
     - webapp
     - guard
     - agent-instructions
   post_tasks:
-    # どのサービスを動かすかは役割で決まるので、起動時に user-data が有効にする
+    # どのサービスを動かすかは役割で決まるので、起動時に startup script（user-data）が有効にする
     - name: Leave role-specific services disabled in the image
       ansible.builtin.systemd_service:
         name: "{{ item }}"
@@ -29,12 +23,6 @@
       loop:
         [
           isureal-go,
-          isureal-ruby,
-          isureal-rust,
-          isureal-python,
-          isureal-php,
-          isureal-perl,
-          isureal-nodejs,
           isureal-guard,
           nginx,
           postgresql,

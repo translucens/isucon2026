@@ -41,11 +41,7 @@ class StripCommentsTest(unittest.TestCase):
     def test_removes_comment_lines_of_each_language(self):
         cases = {
             "go": "\tx := 1\n\t// [作問] 説明\n\ty := 2\n",
-            "rust": "    let x = 1;\n    // [作問] 説明\n    let y = 2;\n",
-            "ruby": "      x = 1\n      # [作問] 説明\n      y = 2\n",
-            "python": "    x = 1\n    # [作問] 説明\n    y = 2\n",
-            "php": "        $x = 1;\n        // [作問] 説明\n        $y = 2;\n",
-            "perl": "    my $x = 1;\n    # [作問] 説明\n    my $y = 2;\n",
+            "sh": "x=1\n# [作問] 説明\ny=2\n",
             "sql": "x;\n-- [作問] 説明\n-- [作問] 説明の続き\ny;\n",
         }
         for language, source in cases.items():
@@ -85,28 +81,21 @@ class SanitizeFileTest(unittest.TestCase):
         )
 
     def test_does_not_format_other_languages(self):
-        source = "x  =  1 # [作問] 説明\n"
-        self.assertEqual(sanitize_archive.sanitize_file("ruby/a.rb", source.encode()), (b"x  =  1\n", []))
+        source = "SELECT  1 -- [作問] 説明\n"
+        self.assertEqual(sanitize_archive.sanitize_file("sql/001.sql", source.encode()), (b"SELECT  1\n", []))
 
 
 class IsTestTest(unittest.TestCase):
-    def test_detects_tests_of_each_language(self):
+    def test_detects_tests(self):
         for name in [
             "go/user_api_test.go",
             "go/testdata/fixture.json",
+            "go/tests/helper.go",
             "./guard_test.go",
-            "ruby/test/test_helper.rb",
-            "ruby/lib/user_test.rb",
-            "rust/tests/action_log_test.rs",
-            "python/tests/conftest.py",
-            "python/isureal/test_config.py",
-            "php/tests/Unit/RegionTest.php",
-            "perl/t/00_compile.t",
-            "nodejs/test/api.test.ts",
         ]:
             with self.subTest(name=name):
                 self.assertTrue(sanitize_archive.is_test(name, is_dir=False))
-        for name in ["rust/tests", "perl/t", "ruby/test"]:
+        for name in ["go/testdata", "go/tests", "go/test"]:
             with self.subTest(name=name):
                 self.assertTrue(sanitize_archive.is_test(name, is_dir=True))
 
@@ -114,15 +103,11 @@ class IsTestTest(unittest.TestCase):
         for name in [
             "go/server.go",
             "go/testdata.go",
-            "rust/src/lib.rs",
-            "python/isureal/contest.py",
-            "php/src/Handler/TestHandler.php",
-            "perl/lib/Isureal/Controller/Account.pm",
             "sql/001-schema.sql",
         ]:
             with self.subTest(name=name):
                 self.assertFalse(sanitize_archive.is_test(name, is_dir=False))
-        for name in [".", "go", "rust/src"]:
+        for name in [".", "go", "sql"]:
             with self.subTest(name=name):
                 self.assertFalse(sanitize_archive.is_test(name, is_dir=True))
 
@@ -145,8 +130,8 @@ class SanitizeArchiveTest(unittest.TestCase):
                 "go/user_api_test.go": b"package main\n",
                 "go/run.sh": b"#!/bin/sh\n",
                 "go/image.jpg": image,
-                "rust/tests": None,
-                "rust/tests/a_test.rs": b"",
+                "go/tests": None,
+                "go/tests/fixture.go": b"package main\n",
                 "sql/001-schema.sql": "-- [作問] 説明\nCREATE TABLE t ();\n".encode(),
             },
         )
