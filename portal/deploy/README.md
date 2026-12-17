@@ -39,11 +39,13 @@ Terraform はリソース ID、サービスアカウント、非秘密のアプ�
 | Go | 1.26 系。7 バイナリを静的ビルド（`mirror.gcr.io/library/golang:1.26-trixie`） |
 | 実行 OS | Debian 13 trixie（`mirror.gcr.io/library/debian:trixie-slim`） |
 | DB | Cloud SQL for PostgreSQL 17 (`REGIONAL` HA、Private IP のみ、`ENCRYPTED_ONLY`、14 日バックアップ + PITR) |
-| キャッシュ | Memorystore for Redis 7.2 (`STANDARD_HA`、Private Service Access、RDB 永続化) |
+| キャッシュ | Memorystore for Redis 7.2 (`STANDARD_HA`、Private Service Access、RDB 永続化。`SERVER_AUTHENTICATION` 有効時は `REDIS_CA_CERT` を自動注入) |
 | Web / 移行 | Cloud Run v2 Service (`portal`, ポート 8081, Direct VPC Egress) / Cloud Run v2 Job (`migrate`) |
 | 常駐ジョブ | GCE Regional MIG on Container-Optimized OS (`worker`, `notifyloop`, `bot`, Private IP + Cloud NAT) |
 
 ## 初回構築
+
+事前に `mise install`、Docker Buildx、および Google Cloud の認証（`gcloud auth login` / `gcloud auth application-default login`）を済ませたうえで、以下を順番に実行します。
 
 1. [Terraform README](terraform/README.md) に従って専用 GCP プロジェクトの基盤を作成します。
 2. [外部連携と秘密値](external-integrations.md) に従って Google Secret Manager に秘密値のバージョンを登録します。

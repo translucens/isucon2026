@@ -155,6 +155,7 @@ class WorkflowRoutingTest(unittest.TestCase):
             "frontend/src/App.tsx": {"frontend-ci.yml"},
             "portal/internal/handler/admin.go": {"portal-ci.yml", "supervisor-ci.yml"},
             "provisioning/gcp/main.tf": {"portal-ci.yml"},
+            "provisioning/scripts/router_network.py": {"portal-ci.yml"},
             "supervisor/src/main.rs": {"supervisor-ci.yml"},
             "bench/main.go": {"supervisor-ci.yml"},
             "router/internal/config/config.go": {"router-ci.yml"},
@@ -201,6 +202,8 @@ class WorkflowRoutingTest(unittest.TestCase):
         )
 
     def test_portal_ci_validates_gcp_terraform_and_uses_gcp_env(self):
+        import tomllib
+
         text = (WORKFLOWS / "portal-ci.yml").read_text()
         for legacy in ("pulumi", "ecspresso", "AWS_ACCESS_KEY_ID", "ISUXPORTAL_TEST_AMI_ID"):
             self.assertNotIn(legacy, text)
@@ -214,6 +217,10 @@ class WorkflowRoutingTest(unittest.TestCase):
             "ISUXPORTAL_TEST_IMAGE",
         ):
             self.assertIn(expected, text)
+
+        mise_terraform = tomllib.loads((WORKFLOWS.parents[1] / "mise.toml").read_text())["tools"]["terraform"]
+        ci_terraform = workflows()["portal-ci.yml"]["env"]["TERRAFORM_VERSION"]
+        self.assertEqual(ci_terraform, mise_terraform)
 
 
 if __name__ == "__main__":

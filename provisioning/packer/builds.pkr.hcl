@@ -10,7 +10,6 @@ build {
       project = "isucon2026"
       role    = "problem-server"
     }
-    scopes = ["https://www.googleapis.com/auth/cloud-platform"]
   }
 
   source "googlecompute.ubuntu" {

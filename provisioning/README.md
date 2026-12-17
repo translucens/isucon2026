@@ -7,11 +7,11 @@ Google Cloud 上に、Router 1 台、app 3 台（app1=asia、app2=europe、app3=
 |---|---|
 | `ansible/` | GCE イメージの中身（webapp、PostgreSQL、nginx、Router、HAProxy）。詳細は [ansible/README.md](ansible/README.md) |
 | `packer/` | Ubuntu 24.04 の公式イメージから、Ansible で `problem-server` と `router` の 2 種類の GCE イメージを作る |
-| `gcp/` | Terraform。共有の 2-VPC（public / data）に、チームごとのサブネット、`/32` ヘアピンルート、Router、GCE VM を作り、startup script / cloud-init で各ノードの役割とアドレスを設定する |
+| `gcp/` | Terraform。共有の 2-VPC（public / data）に、チームごとのサブネット、Internal Passthrough NLB + Policy-Based Routes（ヘアピンルーティング）、Router、GCE VM を作り、startup script / cloud-init で各ノードの役割とアドレスを設定する |
 
 ## GCE イメージの作成
 
-Google Cloud の認証（`gcloud auth login` および `gcloud auth application-default login`）を済ませてから実行します。成果物のビルド（`ansible/prepare.yml`）のあと、Packer (`googlecompute` ビルダー) で両方のイメージを作ります。
+事前に専用の GCP プロジェクトでツール導入（`mise install`）、Google Cloud 認証（`gcloud auth login` および `gcloud auth application-default login`）、API 有効化（`gcloud services enable compute.googleapis.com iap.googleapis.com --project <PROJECT_ID>`）を済ませてから実行します。成果物のビルド（`ansible/prepare.yml`）のあと、Packer (`googlecompute` ビルダー) で両方のイメージを作ります。
 
 ```sh
 make image GCP_PROJECT=<PROJECT_ID>                 # 両方
@@ -20,7 +20,7 @@ make image ROLE=router GCP_PROJECT=<PROJECT_ID>     # 片方だけ（problem-ser
 
 イメージには `project=isucon2026` と `role=<role>` のラベルが付き、イメージファミリー `isucon2026-problem-server` / `isucon2026-router` に登録されます。
 `problem-server` には本番の規模の初期データ（datagen の `-scale large`、DB で約 18 GB）を入れるので、ビルドに 45 分ほどかかります（ビルド用マシンタイプは `c4-highcpu-8`、ディスクは 60 GB の `hyperdisk-balanced`。`router` は `c4-highcpu-4`、20 GB の `hyperdisk-balanced`）。
-既定では `use_iap = true` で Cloud IAP 経由の SSH を使用します。古い GCE イメージは自動では消えないので、不要になったら削除してください。
+既定では `use_iap = true` で Cloud IAP 経由の SSH を使用します。古い GCE イメージは自動では消えないので、不要になったら `gcloud compute images delete <IMAGE_NAME> --project <PROJECT_ID>` で削除してください。
 
 ## envcheck イメージの作成
 
@@ -78,13 +78,13 @@ Router の `TCP/443` と `TCP/8080` は `client_cidrs`（複数指定可）か�
   - `isucon2026-data`（MTU `8896`）: Router の `nic1`（`data0`, `can_ip_forward = true`）およびサーバー 4 台（`app1..3`, `db1`）
 - チーム n（1 始まり）は `192.168.(16(n-1)+k).0/24` を使う。k = 1〜4 がサーバー（`.10`）、10 が Router のデータ用（`.10`）、11 が Router のパブリック用（`.10`）。
   ホスト名は `app.team<n>-gcp.127.0.0.1.nip.io`（ベースドメイン `team<n>-gcp.127.0.0.1.nip.io`）
-- GCE の `/24` サブネットルートは `/24` の静的ルートより常に優先されるため、サーバー間の通信を Router `nic1` へ折り返すために `data` VPC へチームあたり 12 本の `/32` 静的ルート（`google_compute_route`）を配置する
+- GCE ではローカルサブネットルートが静的ルートより優先されるため、`data` VPC 内のサーバー間通信を Router `nic1` へ折り返すために、チームごとに Router `nic1` をバックエンドとする Internal Passthrough NLB（`TCP` / `all_ports = true` / `allow_global_access = true`、next-hop ILB として全プロトコル・全ポートを転送）と Policy-Based Routes（`google_network_connectivity_policy_based_route`、`networkconnectivity.googleapis.com`）を配置し、NAT なしで Router を経由させる
 - Router の `nic1`（`data0`）の MAC 自動検出と MTU `8896` の netplan 設定は、`provisioning/scripts/router_network.py`（GCE Metadata Server 参照）と `isucon-router-data-link.service` が行う
 - 地域間の遅延と帯域は、Router が `data0` に置く `tc`（送信元と宛先の IP の組で分類）と `nftables` で再現する
 - 同じ共有 VPC 内の他チームとの通信は、サーバーごとのファイアウォール（`server_internal_ingress`、`router_data_ingress`）で自チームのサブネットと Router のみに制限する
-- サーバーの EGRESS ファイアウォール（優先度 100 `DENY`）で、サーバーから自チームの Router 外部 IP `/32` と Router パブリックサブネットへの直接通信を拒否し、`tc` シェーピングのバイパスを防ぐ
+- サーバーの EGRESS ファイアウォール（優先度 100 `DENY`）で自チームの Router 外部 IP `/32` と Router パブリックサブネットへの直接通信を拒否し（競技テンプレート `contest.tf` では他サーバーの静的外部 IP も同様に遮断）、さらに Router 上の `isucon-data-proxy-block.service`（`nftables`）で Router `nic1` / ILB VIP への TCP/8080, 443, 18081（GCP ヘルスチェック元からの TCP/18081 を除く）を遮断して `tc` シェーピングのバイパスを防ぐ
 - サーバーのエフェメラル外部 IPv4 は外向き通信専用で、インターネットからの着信は受けない
-- SSH はインターネットに公開しない（Cloud IAP `35.235.240.0/20` のみ許可、必要に応じて `ssh_cidrs` でサーバーのみ一時許可可能）。Cloud IAP 経由で接続する:
+- SSH はインターネットに公開しない（Cloud IAP `35.235.240.0/20` のみ許可、必要に応じて `ssh_cidrs` でサーバーのみ一時許可可能、`0.0.0.0/0` は不可）。Cloud IAP 経由で接続する:
 
 ```sh
 gcloud compute ssh isucon2026-team1-app1 --project <PROJECT_ID> --zone asia-northeast1-a --tunnel-through-iap
@@ -110,7 +110,7 @@ Router の設定配信サービス `isureal-router-control` は `router/cmd/rout
 - `disabled_instance_teams` でネットワークを残したまま VM の作成を抑止、`stopped_teams` でディスクと IP を保ったまま `TERMINATED` 状態で維持できる
 - `independent_tls_teams` に追加チームの番号を指定すると、そのチーム専用の自己署名証明書を作成し、共通証明書の SAN を変更しない（外部の `tls_certificate` / `tls_private_key` 指定時はそちらが優先される）
 - `team_ssh_public_keys` は初回起動時に回答用サーバーの `isucon` ユーザーへ公開鍵を設定し、`team_admin_ssh_public_keys` はポータルのコマンド実行に使う `isuadmin` ユーザーと運営公開鍵を設定する（秘密鍵は Google Secret Manager で管理し、`.tfvars` や Terraform state には含めない）
-- `portal_team_ids` でネットワーク番号とポータルのチーム ID を対応させると、ポータル同期用のラベル（`isucon_team_id`, `isucon_instance_num`, `role=contestant|router`）、`isucon-benchmark-host` メタデータ、`/etc/isucon/envcheck.json`、および Router SSH ロックダウンを設定する
+- `portal_team_ids` でネットワーク番号とポータルのチーム ID を対応させると、ポータル同期用のラベル（`isucon_team_id`, `isucon_instance_num`, `role=contestant|router`）、`isucon-benchmark-host` メタデータ、`/etc/isucon/envcheck.json` を設定する（Router の SSH ロックダウンおよび `enable-oslogin=FALSE` / `block-project-ssh-keys=true` は全チームで無条件に適用される）
 - `protected_database_teams` に指定したチームの `db1` インスタンスは、GCE `deletion_protection` を有効にして削除・置換から保護する
 - `guard_teams` / `guard_stopped_teams` で `isureal-guard` を、`early_jpeg_teams` で早期 JPEG 拒否パッチを有効化できる
 
@@ -127,10 +127,12 @@ The `envcheck` Ansible role installs `/usr/local/bin/isucon-contest-envcheck`,
 `/usr/local/bin/envcheck`, `envcheck-baseline.service`, and `envcheck.service` in both
 the problem-server and Router GCE images. Rebuild both images after building the
 artifacts in `prepare.yml`. Participant Terraform (`contest.tf`) and `provisioning/gcp`
-supply the expected GCE images and five machine types in `/etc/isucon/envcheck.json`,
-and attach a service account with read-only Compute Engine inspection permissions
-(`roles/compute.viewer`). `provisioning/gcp` enables this configuration for teams with
-`portal_team_ids` mappings.
+supply the expected GCE images and five machine types in `/etc/isucon/envcheck.json`.
+Participant `contest.tf` runs in an isolated per-team project and attaches a service
+account with read-only Compute Engine inspection permissions (`roles/compute.viewer`);
+in multi-team `provisioning/gcp` deployments, `roles/compute.viewer` is gated behind
+`enable_instance_compute_viewer` (default `false` to prevent cross-team metadata access).
+`provisioning/gcp` enables envcheck configuration for teams with `portal_team_ids` mappings.
 
 On the first boot, `envcheck-baseline.service` waits for `cloud-init` and records
 `/var/lib/isucon-envcheck/baseline.json` once. It requires all four servers and the
@@ -149,8 +151,8 @@ environment as a new baseline.
 Validation compares GCE instance IDs, zones, machine types, boot images, private IPs,
 network interfaces, boot disk IDs/types/sizes/IOPS/throughput, `can_ip_forward`, tags,
 security-relevant metadata (`enable-oslogin`, `block-project-ssh-keys`,
-`isucon-benchmark-host`), VPC custom routes, and firewall rules. There must be exactly
-five non-terminated instances bearing the team's `isucon_team_id` label, numbered 1
+`isucon-benchmark-host`), VPC Policy-Based Routes / custom routes, ILB forwarding rules, and firewall rules. There must be exactly
+five `RUNNING` instances bearing the team's `isucon_team_id` label, numbered 1
 through 5 (`role=contestant` on 1..4, `role=router` on 5).
 
 On the Router, validation also compares live `tc` qdiscs/classes/filters, `nftables`,

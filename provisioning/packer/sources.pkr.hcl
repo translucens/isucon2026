@@ -1,5 +1,5 @@
 locals {
-  timestamp = formatdate("YYYYMMDD-hhmm", timestamp())
+  timestamp = legacy_isotime("20060102-1504")
 }
 
 source "googlecompute" "ubuntu" {

@@ -29,7 +29,7 @@
 
 ```
 portal/
-├── cmd/{portal,worker,bot,notifyloop}/
+├── cmd/{portal,worker,bot,notifyloop,migrate,import-registration,router-data-proxy-block,envcheck,contest-envcheck,loadfixture,local-debug}/
 ├── internal/
 │   ├── app/             # cmd 共有の依存初期化
 │   ├── config/          # ISUXPORTAL_* 環境変数（CT-11）
@@ -95,10 +95,10 @@ Docker によるビルドと、ローカルのポータルおよび webapp へ�
 ## テスト
 
 `tests/{contract,integration,concurrency}` と `testkit` で構成する。
-CI は portal-unit-contract-build / portal-integration-migration / portal-concurrency / portal-rspec の 4 ジョブ。
+CI は `portal-unit-contract-build` / `portal-integration-migration` / `portal-concurrency` / `portal-frontend-build` / `portal-deploy-lint` / `portal-rspec` の 6 ジョブ。
 
 ```sh
-make test              # 単体 + 契約テスト（DB 不要）: internal/... + tests/contract
+make test              # 単体 + 契約テスト（DB 不要）: cmd/envcheck + cmd/contest-envcheck + internal/... + tests/contract
 make test-integration  # PostgreSQL + Redis: HTTP 越しの結合（bench 一巡・envcheck 形式・スキーマ再適用・ジョブキュー）
 make test-concurrency  # PostgreSQL + Redis: 並行不変条件（DM-4 重複 enqueue / NF-3 払い出し排他 / DM-3 確定競合 / キュー排他）
 make rspec             # HTTP 化 RSpec（受け入れの主戦力）

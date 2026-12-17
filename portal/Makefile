@@ -28,7 +28,7 @@ build:
 # 単体 + 契約テスト（DB 不要。CI の portal-unit-contract-build 相当）
 .PHONY: test
 test:
-	go test ./internal/... ./tests/contract -count=1
+	go test ./cmd/envcheck ./cmd/contest-envcheck ./internal/... ./tests/contract -count=1
 
 # PostgreSQL + Redis を使う結合テスト（CI の portal-integration-migration 相当）
 .PHONY: test-integration
@@ -60,7 +60,7 @@ FRONTEND_ENV := ISUXPORTAL_PUBLIC_DIR=frontend/public \
 server: db-up
 	$(GO_TEST_ENV) $(FRONTEND_ENV) go run ./cmd/portal
 
-# 本番イメージ（deploy/Dockerfile）のローカルビルド。ECR への push とデプロイは deploy/README.md の手順で行う
+# 本番イメージ（deploy/Dockerfile）のローカルビルド。Artifact Registry への push とデプロイは deploy/README.md の手順で行う
 .PHONY: image
 image:
 	docker build -f deploy/Dockerfile --build-arg REVISION=$$(git rev-parse --short HEAD) -t isuxportal:local .

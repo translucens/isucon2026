@@ -62,8 +62,11 @@ Terraform がインフラ、IAM、Secret Manager のシークレット入れ物�
 make test
 make build
 make router-check
+make portal-check
+make gcp-infra-check
+make datagen-test
 ```
 
 `make test` と `make build` は Go 初期実装とフロントエンドを対象にします。
 フロントエンドの依存パッケージは事前に `make frontend-install` でインストールしてください。
-各コンポーネントの追加テストは、それぞれの README を参照してください。
+各コンポーネントの追加テスト（DB 結合テスト等）は、それぞれの README を参照してください。

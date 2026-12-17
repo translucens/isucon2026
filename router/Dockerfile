@@ -29,7 +29,7 @@ ENTRYPOINT ["/bin/sh", "-c", "isureal-router haproxy-config && exec haproxy -W -
 
 # isureal-digest answers the benchmark's image and export downloads with their
 # digests (router/digest). The binary is static (musl), so the same file runs in
-# the container and on the Router AMI.
+# the container and on the Router GCE image.
 FROM mirror.gcr.io/library/rust:1.95.0-alpine3.23 AS digest-build
 
 WORKDIR /src
@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked && install -D target/release/isureal-digest /out/isureal-digest
 
-# The AMI build exports the binary with --target digest-artifact --output.
+# The GCE image build exports the binary with --target digest-artifact --output.
 FROM scratch AS digest-artifact
 COPY --from=digest-build /out/isureal-digest /isureal-digest
 

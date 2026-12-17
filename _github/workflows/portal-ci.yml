@@ -8,6 +8,9 @@ on:
       - ".github/workflows/portal-ci.yml"
       - "portal/**"
       - "provisioning/gcp/**"
+      - "provisioning/packer/**"
+      - "provisioning/scripts/**"
+      - "provisioning/tests/**"
       - "mise.toml"
       - "mise.lock"
   pull_request:
@@ -15,6 +18,9 @@ on:
       - ".github/workflows/portal-ci.yml"
       - "portal/**"
       - "provisioning/gcp/**"
+      - "provisioning/packer/**"
+      - "provisioning/scripts/**"
+      - "provisioning/tests/**"
       - "mise.toml"
       - "mise.lock"
 
@@ -43,13 +49,13 @@ jobs:
         working-directory: portal
       - run: go vet ./...
         working-directory: portal
-      - run: go test ./cmd/migrate ./internal/... ./tests/contract -count=1
+      - run: go test ./cmd/migrate ./cmd/envcheck ./cmd/contest-envcheck ./internal/... ./tests/contract -count=1
         working-directory: portal
       - run: python3 -m unittest discover -s scripts -p test_export_registration.py
         working-directory: portal
       - run: |
           mkdir -p build
-          for command in portal worker bot notifyloop migrate import-registration router-data-proxy-block; do
+          for command in portal worker bot notifyloop migrate import-registration router-data-proxy-block envcheck contest-envcheck; do
             CGO_ENABLED=0 go build -trimpath -o "build/$command" "./cmd/$command"
           done
         working-directory: portal
@@ -171,6 +177,8 @@ jobs:
             mise exec -- terraform -chdir="$dir" test
           done
       - run: python3 -m unittest discover -s portal/deploy/tests -v
+      - run: python3 -m unittest discover -s provisioning/tests/static -v
+      - run: python3 -m unittest discover -s provisioning/packer/envcheck -p 'test_*.py' -v
 
   # HTTP 化した受け入れ RSpec（contest_spec の転用 + 登録/bench/envcheck/admin フロー）
   portal-rspec:

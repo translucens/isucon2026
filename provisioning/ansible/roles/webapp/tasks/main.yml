@@ -1,5 +1,5 @@
 ---
-# イメージ作成時は起動しない（app と db の役割、DB の接続先は runtime.yml で決まる）
+# イメージ作成時は起動しない（app と db の役割、DB の接続先は起動時の startup script で決まる）
 - name: Create webapp directories
   ansible.builtin.file:
     path: "{{ item }}"

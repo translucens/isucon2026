@@ -6,16 +6,16 @@
 
 ```bash
 # 初期データの生成（webapp/sql/002-seed.sql。初回のみ）
-go -C webapp/datagen run .
+make datagen   # または go -C webapp/datagen run .
 
 # 起動
-docker compose up -d --build --wait
+make dev-up    # または docker compose up -d --build --wait --wait-timeout 180
 
 # 動作確認（スモークテスト）
-python3 deploy/dev/smoke.py
+make dev-check # または python3 deploy/dev/smoke.py
 
 # 停止（DB データを維持）
-docker compose down
+make dev-down  # または docker compose down
 
 # 停止（DB ボリュームを破棄して初期状態に戻す）
 docker compose down -v

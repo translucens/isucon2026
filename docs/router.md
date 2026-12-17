@@ -44,9 +44,9 @@ Portal と Router は固定値に一致しない設定を拒否する。変更�
 図のアプリ用 segment に加え、`db1_net`（172.31.4.0/24、db1=.4.10、Router=.4.2）を接続する。
 `app1_net`〜`app3_net` と `db1_net` は相互に L2 を共有しない。各 server は peer subnet への route の next hop を自身の
 segment にある Router IP とする。HAProxy は別 container だが `network_mode: service:router` で Router の network
-namespace を共有するため、固定 backend への通信も Router namespace から出る。AWS では同じホストの systemd service
+namespace を共有するため、固定 backend への通信も Router namespace から出る。GCE（競技環境）では同じホストの systemd service
 （`isureal-router`、`isureal-haproxy`）として動く。ベンチの画像のダウンロードを受ける `isureal-digest` も同じ
-namespace（Compose の `digest`、AWS の `isureal-digest.service`）で動く（「ベンチの画像のダウンロード」を参照）。
+namespace（Compose の `digest`、GCE の `isureal-digest.service`）で動く（「ベンチの画像のダウンロード」を参照）。
 
 Compose の interface 名には依存しない。Controller は `172.31.1.2` などの設定済み local IPv4 を持つ interface を
 実行時に検索し、重複または欠落を apply failure とする。
@@ -57,7 +57,7 @@ Compose の interface 名には依存しない。Controller は `172.31.1.2` な
 |---|---|---|
 | Portal | desired snapshot 配信、applied/failure 受理 | control network のみ |
 | Router Controller | 検証、latest-wins reconcile、nft/tc、HAProxy の既定の国、診断 | `NET_ADMIN`。Docker socket と host network は持たない |
-| HAProxy | 国と Host の接頭辞による routing、HTTP delay/rate | 非 root、追加 capability なし（AWS では 443 のための `CAP_NET_BIND_SERVICE` だけ）。Router namespace を共有 |
+| HAProxy | 国と Host の接頭辞による routing、HTTP delay/rate | 非 root、追加 capability なし（GCE では 443 のための `CAP_NET_BIND_SERVICE` だけ）。Router namespace を共有 |
 | app1〜3 | アプリを表す E2E fixture | 各専用 segment のみ。E2E では static route 設定用 `NET_ADMIN` のみ |
 | db1 | DB ネットワーク検証用 fixture（E2E のみ HTTP を使用。本配備は PostgreSQL 16） | 専用 segment のみ。公開 HTTP cluster/Host は持たない |
 | E2E runner | Connect/HTTP の外部観測と自動判定 | control/edge のみ。server segment と Docker socket へ接続しない |
