@@ -61,8 +61,18 @@ run "dedicated_network_defaults" {
   }
 
   assert {
-    condition     = google_storage_bucket_iam_member.results_object_creator.role == "roles/storage.objectCreator" && google_storage_bucket_iam_member.results_object_viewer.role == "roles/storage.objectViewer"
-    error_message = "Runner SA must have scoped objectCreator and objectViewer roles on the results bucket."
+    condition     = google_storage_bucket_iam_member.results_object_user.role == "roles/storage.objectUser"
+    error_message = "Runner SA must have roles/storage.objectUser on the results bucket for writable GCS FUSE mounts."
+  }
+
+  assert {
+    condition     = contains(keys(google_project_service.apis), "iam.googleapis.com")
+    error_message = "Bench-runner must enable iam.googleapis.com for runner service account creation."
+  }
+
+  assert {
+    condition     = strcontains(google_cloud_run_v2_job.bench.template[0].template[0].containers[0].args[0], "cp -r /results/. \"/gcs/runs/$${RUN_ID}/\" || exit 1")
+    error_message = "Bench-runner entrypoint must copy results to GCS FUSE with cp -r and fail on error."
   }
 
   assert {
@@ -81,7 +91,6 @@ run "shared_network_and_router_firewall" {
       egress_public_ips = ["34.84.10.20", "34.84.10.21"]
     }
     router_public_network = "projects/isucon2026-bench-dev/global/networks/contest-public-vpc"
-    router_target_tags    = ["router"]
   }
 
   assert {
@@ -102,6 +111,11 @@ run "shared_network_and_router_firewall" {
   assert {
     condition     = toset(google_compute_firewall.router_ingress[0].source_ranges) == toset(["34.84.10.20/32", "34.84.10.21/32"])
     error_message = "Router firewall rule must allow the shared NAT egress /32 addresses."
+  }
+
+  assert {
+    condition     = toset(google_compute_firewall.router_ingress[0].target_tags) == toset(["isucon2026-router-public", "isucon-router"])
+    error_message = "Default router_target_tags must match contest Router VM tags."
   }
 
   assert {

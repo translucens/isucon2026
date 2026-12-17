@@ -8,10 +8,14 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -68,11 +72,44 @@ type Store struct {
 }
 
 func NewStore(redisURL, secret string) (*Store, error) {
-	opts, err := redis.ParseURL(redisURL)
+	return NewStoreWithCA(redisURL, secret, os.Getenv("REDIS_CA_CERT"))
+}
+
+// NewStoreWithCA creates a Redis session Store, appending caCertPEM to TLS
+// RootCAs when redisURL uses TLS (rediss://) and caCertPEM is non-empty.
+func NewStoreWithCA(redisURL, secret, caCertPEM string) (*Store, error) {
+	opts, err := parseRedisOptions(redisURL, caCertPEM)
 	if err != nil {
 		return nil, err
 	}
 	return &Store{redis: redis.NewClient(opts), secret: []byte(secret)}, nil
+}
+
+func parseRedisOptions(redisURL, caCertPEM string) (*redis.Options, error) {
+	opts, err := redis.ParseURL(redisURL)
+	if err != nil {
+		return nil, err
+	}
+	caCertPEM = strings.TrimSpace(caCertPEM)
+	if opts.TLSConfig != nil && caCertPEM != "" {
+		if !strings.Contains(caCertPEM, "\n") && strings.Contains(caCertPEM, `\n`) {
+			caCertPEM = strings.ReplaceAll(caCertPEM, `\n`, "\n")
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM([]byte(caCertPEM)) {
+			return nil, fmt.Errorf("session: failed to parse REDIS_CA_CERT PEM")
+		}
+		tlsCfg := opts.TLSConfig.Clone()
+		if tlsCfg == nil {
+			tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+		tlsCfg.RootCAs = pool
+		opts.TLSConfig = tlsCfg
+	}
+	return opts, nil
 }
 
 func (st *Store) Ping(ctx context.Context) error {

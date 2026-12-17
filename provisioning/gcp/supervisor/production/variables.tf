@@ -139,7 +139,7 @@ variable "portal_network" {
 variable "subnet_cidr" {
   description = "CIDR block for the production Supervisor pool subnetwork (supports hundreds of worker VMs)."
   type        = string
-  default     = "10.27.32.0/20"
+  default     = "10.27.48.0/20"
 
   validation {
     condition     = can(cidrnetmask(var.subnet_cidr))

@@ -88,6 +88,28 @@ class SupervisorImageTest(unittest.TestCase):
                         platform or "linux/amd64",
                     )
 
+    def test_cloud_init_template_handles_cos_noexec_and_readonly_root(self):
+        template = (
+            Path(__file__).resolve().parents[1]
+            / "modules/supervisor-pool/templates/cloud-init.yaml.tftpl"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "ExecStart=/bin/bash /var/lib/supervisor/run-supervisor.sh",
+            template,
+        )
+        self.assertIn("umask 077", template)
+        self.assertIn("export DOCKER_CONFIG=/run/supervisor-docker", template)
+        self.assertIn('mkdir -p "$DOCKER_CONFIG"', template)
+        self.assertIn("trap 'rm -rf \"$DOCKER_CONFIG\"' EXIT", template)
+        self.assertLess(
+            template.index("export DOCKER_CONFIG=/run/supervisor-docker"),
+            template.index("docker login"),
+        )
+        self.assertLess(
+            template.index('rm -rf "$DOCKER_CONFIG"\n\n      %{ if use_bench_proxy ~}'),
+            template.index("exec docker run"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

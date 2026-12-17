@@ -13,6 +13,7 @@ locals {
     "artifactregistry.googleapis.com",
     "storage.googleapis.com",
     "compute.googleapis.com",
+    "iam.googleapis.com",
     "iap.googleapis.com",
     "logging.googleapis.com",
   ])
@@ -77,7 +78,7 @@ locals {
     wait "$sampler" || true
     rm -f /results/.stop
     mkdir -p "/gcs/runs/$${RUN_ID}"
-    cp -a /results/. "/gcs/runs/$${RUN_ID}/"
+    cp -r /results/. "/gcs/runs/$${RUN_ID}/" || exit 1
     exit "$(cat /results/exit-code)"
   EOT
 }
@@ -237,15 +238,9 @@ resource "google_service_account" "runner" {
   depends_on = [google_project_service.apis]
 }
 
-resource "google_storage_bucket_iam_member" "results_object_creator" {
+resource "google_storage_bucket_iam_member" "results_object_user" {
   bucket = google_storage_bucket.results.name
-  role   = "roles/storage.objectCreator"
-  member = "serviceAccount:${google_service_account.runner.email}"
-}
-
-resource "google_storage_bucket_iam_member" "results_object_viewer" {
-  bucket = google_storage_bucket.results.name
-  role   = "roles/storage.objectViewer"
+  role   = "roles/storage.objectUser"
   member = "serviceAccount:${google_service_account.runner.email}"
 }
 
@@ -378,8 +373,7 @@ resource "google_cloud_run_v2_job" "bench" {
   depends_on = [
     google_project_service.apis,
     google_compute_router_nat.bench,
-    google_storage_bucket_iam_member.results_object_creator,
-    google_storage_bucket_iam_member.results_object_viewer,
+    google_storage_bucket_iam_member.results_object_user,
     google_artifact_registry_repository_iam_member.images_reader,
     google_project_iam_member.logging_writer,
   ]

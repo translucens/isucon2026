@@ -53,8 +53,18 @@ run "production_pool_in_portal_vpc_with_public_ips" {
   }
 
   assert {
+    condition     = google_compute_subnetwork.pool.ip_cidr_range == "10.27.48.0/20"
+    error_message = "Default production pool subnet_cidr must be 10.27.48.0/20 to avoid colliding with Portal Regional LB proxy-only subnet (x.y.32.0/23)."
+  }
+
+  assert {
     condition     = !strcontains(module.supervisor_pool.cloud_init_rendered, "ISUXPORTAL_SUPERVISOR_TEAM_ID")
     error_message = "Production pool must poll all teams (no TEAM_ID restriction)."
+  }
+
+  assert {
+    condition     = strcontains(module.supervisor_pool.cloud_init_rendered, "ExecStart=/bin/bash /var/lib/supervisor/run-supervisor.sh") && strcontains(module.supervisor_pool.cloud_init_rendered, "export DOCKER_CONFIG=/run/supervisor-docker")
+    error_message = "Production worker cloud-init must handle COS /var noexec and read-only /root."
   }
 }
 

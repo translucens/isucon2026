@@ -8,7 +8,7 @@ See [deploy README](../README.md) for the full architecture and release sequence
 - **Required GCP APIs** (`versions.tf`): Cloud Run, Compute Engine, Certificate Manager, Cloud SQL Admin, Memorystore for Redis, Secret Manager, Artifact Registry, Service Networking, Cloud DNS, Cloud Monitoring, IAM, IAM Credentials, STS.
 - **Network** (`network.tf`): Dedicated VPC (`10.26.0.0/16`), regional subnet with Private Google Access (`10.26.0.0/20`), Private Service Access peering (`/20`), regional proxy-only subnet (`REGIONAL_MANAGED_PROXY`, default `10.26.32.0/23`), Cloud Router, Cloud NAT with reserved static external IPs (`nat_public_ips`), and restrictive MIG firewall rules (deny unsolicited ingress, allow IAP SSH).
 - **Data** (`database.tf`): Cloud SQL for PostgreSQL 17 (`REGIONAL` HA, private IP only, `ENCRYPTED_ONLY`, 14-day backups + PITR, deletion protection) and Memorystore for Redis 7.2 (`STANDARD_HA`, private service access, RDB persistence).
-- **Storage & Registry** (`storage.tf`): Artifact Registry Docker repository (`immutable_tags = true`), public-read-only-under-`avatars/` GCS bucket with CORS, private config GCS bucket (`public_access_prevention = "enforced"`), and non-secret `infra.json` consumed by `../deploy.sh`.
+- **Storage & Registry** (`storage.tf`): Artifact Registry Docker repository (`immutable_tags = true`), publicly readable `avatars` GCS bucket (`allUsers` `objectViewer`, uploads restricted to `avatars/`) with CORS, private config GCS bucket (`public_access_prevention = "enforced"`), and non-secret `infra.json` consumed by `../deploy.sh`.
 - **Secrets** (`secrets.tf`): Google Secret Manager containers for each key in `var.secret_keys`, `${var.name}-admin-ssh-key`, and Terraform-generated `${var.name}-db-password`. Secret values for application keys and the SSH key are NEVER stored in Terraform state or tfvars.
 - **IAM & CI Auth** (`iam.tf`): Five least-privilege workload service accounts (`portal`, `worker`, `notifyloop`, `bot`, `migrate`) with strict secret isolation, self-signing `roles/iam.serviceAccountTokenCreator` for `portal` GCS V4 Signed URLs, and GitHub Actions Workload Identity Federation (`github-deploy` SA with zero Secret Manager access).
 - **Compute** (`compute.tf`):
@@ -20,10 +20,12 @@ See [deploy README](../README.md) for the full architecture and release sequence
 
 ## Usage
 
+Authenticate with `gcloud auth login` and `gcloud auth application-default login` on a dedicated GCP project (using Terraform from `mise.toml`), then:
+
 ```sh
 cd portal/deploy/terraform
 cp terraform.tfvars.example develop.tfvars
-# Edit develop.tfvars (gitignored)
+# Edit develop.tfvars (gitignored); set project_id, name, domain_name, dns_management, etc.
 
 terraform init \
   -backend-config="bucket=<tfstate-bucket>" \
@@ -32,6 +34,8 @@ terraform plan -var-file=develop.tfvars
 terraform apply -var-file=develop.tfvars
 terraform output
 ```
+
+When `dns_management = "external"`, configure the `A` record for `domain_name` to `load_balancer_ip` and the DNS authorization `CNAME` record from `terraform output -json dns_authorization_record` in your external DNS provider. Next, populate Secret Manager versions (see [external-integrations.md](../external-integrations.md)) and deploy the container image via [deploy README](../README.md).
 
 ### Offline Verification
 

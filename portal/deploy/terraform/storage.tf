@@ -38,12 +38,6 @@ resource "google_storage_bucket_iam_member" "avatars_public_read" {
   bucket = google_storage_bucket.avatars.name
   role   = "roles/storage.objectViewer"
   member = "allUsers"
-
-  condition {
-    title       = "avatars-prefix-only"
-    description = "Allow public read access only for objects under the avatars/ prefix"
-    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.avatars.name}/objects/avatars/\")"
-  }
 }
 
 resource "google_storage_bucket" "config" {

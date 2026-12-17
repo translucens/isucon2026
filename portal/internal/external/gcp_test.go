@@ -102,4 +102,35 @@ func TestGCPTestModePresignAvatarUpload(t *testing.T) {
 	if !strings.HasPrefix(u, "https://storage.googleapis.com/my-bucket/avatars/abc?") {
 		t.Fatalf("unexpected test-mode presign URL: %q", u)
 	}
+	if err := g.Close(); err != nil {
+		t.Fatalf("Close on test-mode GCP client failed: %v", err)
+	}
+	var nilGCP *GCP
+	if err := nilGCP.Close(); err != nil {
+		t.Fatalf("Close on nil GCP client failed: %v", err)
+	}
+}
+
+func TestBuildContestantInstanceFilter(t *testing.T) {
+	got, err := buildContestantInstanceFilter("isucon2026")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := `labels.project="isucon2026" AND (labels.role="contestant" OR labels.role="router")`
+	if got != want {
+		t.Fatalf("filter = %q, want %q", got, want)
+	}
+
+	for _, bad := range []string{
+		"",
+		`isucon2026" OR labels.role="admin`,
+		"UPPERCASE",
+		"has space",
+		"has.dot",
+		strings.Repeat("a", 64),
+	} {
+		if _, err := buildContestantInstanceFilter(bad); err == nil {
+			t.Errorf("expected invalid GCE project label %q to be rejected", bad)
+		}
+	}
 }

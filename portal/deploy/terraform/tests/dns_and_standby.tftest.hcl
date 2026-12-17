@@ -24,6 +24,11 @@ mock_provider "google" {
     defaults = {
       host = "10.26.16.10"
       port = 6379
+      server_ca_certs = [
+        {
+          cert = "-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END CERTIFICATE-----\n"
+        }
+      ]
     }
   }
 
@@ -209,5 +214,20 @@ run "normal_mode_with_bot_and_redis_tls" {
   assert {
     condition     = jsondecode(google_storage_bucket_object.infra_json.content).environment.REDIS_URL == "rediss://10.26.16.10:6379/2"
     error_message = "REDIS_URL must switch to rediss:// when redis_transit_encryption_mode is SERVER_AUTHENTICATION."
+  }
+
+  assert {
+    condition     = strcontains(jsondecode(google_storage_bucket_object.infra_json.content).environment.REDIS_CA_CERT, "-----BEGIN CERTIFICATE-----")
+    error_message = "REDIS_CA_CERT must be wired when redis_transit_encryption_mode is SERVER_AUTHENTICATION."
+  }
+
+  assert {
+    condition     = anytrue([for e in google_cloud_run_v2_service.portal.template[0].containers[0].env : e.name == "REDIS_CA_CERT" && strcontains(e.value, "-----BEGIN CERTIFICATE-----")])
+    error_message = "Portal Cloud Run container must receive REDIS_CA_CERT when redis_transit_encryption_mode is SERVER_AUTHENTICATION."
+  }
+
+  assert {
+    condition     = !strcontains(google_compute_instance_template.services["worker"].metadata["user-data"], "REDIS_CA_CERT=-----BEGIN CERTIFICATE-----") && strcontains(google_compute_instance_template.services["worker"].metadata["user-data"], "REDIS_CA_CERT_B64=LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0t")
+    error_message = "MIG cloud-init must pass multi-line REDIS_CA_CERT via base64 decoding instead of raw env.list lines."
   }
 }

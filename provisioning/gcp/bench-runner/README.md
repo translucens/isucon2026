@@ -45,21 +45,24 @@ TEAM=8,9,10 ./provisioning/gcp/bench-runner/run.sh run  # 複数チームへ同�
 
 ## 構成（Terraform）
 
-- **APIs**: `run`, `artifactregistry`, `storage`, `compute`, `iap`, `logging`
+- **APIs**: `run`, `artifactregistry`, `storage`, `compute`, `iap`, `logging`, `iam`
 - **Artifact Registry**: Docker リポジトリ（`immutable_tags = true`、未タグの削除および直近 `image_retention_count` 件の保持ポリシー）
 - **GCS バケット**: `uniform_bucket_level_access = true`、`public_access_prevention = "enforced"`、`runs/` と `host-stats/` を `result_retention_days`（既定 90 日）で自動削除、`assets/` は保持
 - **ネットワーク**:
   - 既定では専用 VPC + サブネット + Cloud Router + Cloud NAT + 静的外部 IP（`egress_public_ips` 出力）を作成
   - `shared_network` を指定すると既存の VPC / サブネット / NAT IP を再利用
-  - `router_public_network` を指定すると、競技 Router の `:8080` へ静的 egress IP の `/32` からの ingress を許可する `google_compute_firewall` を作成
-- **IAM**: 実行用 Service Account に対し、バケット上の `roles/storage.objectCreator` + `roles/storage.objectViewer`、リポジトリの `roles/artifactregistry.reader`、プロジェクトの `roles/logging.logWriter` のみ付与
+  - `router_public_network` を指定すると、競技 Router の `:8080` へ静的 egress IP の `/32` からの ingress を許可する `google_compute_firewall` を作成（`router_target_tags` 既定: `["isucon2026-router-public", "isucon-router"]`）
+- **IAM**: 実行用 Service Account に対し、バケット上の `roles/storage.objectUser`、リポジトリの `roles/artifactregistry.reader`、プロジェクトの `roles/logging.logWriter` のみ付与
 - **Cloud Run v2 Job**: Gen2 実行環境、4 vCPU / 8 GiB RAM、timeout 1800s、Direct VPC Egress (`ALL_TRAFFIC`)、`/results` (`empty_dir`) + `/gcs` (GCS FUSE)
 
 ## 初期設定
 
 ```sh
-terraform -chdir=provisioning/gcp/bench-runner init
-terraform -chdir=provisioning/gcp/bench-runner apply -var="project_id=<GCP_PROJECT_ID>"
+cp provisioning/gcp/bench-runner/terraform.tfvars.example provisioning/gcp/bench-runner/terraform.tfvars
+# project_id 等を編集（*.tfvars は git 管理対象外）
+make gcp-bench-runner-init
+make gcp-bench-runner-plan TFVARS=provisioning/gcp/bench-runner/terraform.tfvars
+make gcp-bench-runner-apply TFVARS=provisioning/gcp/bench-runner/terraform.tfvars
 ```
 
 写真アーカイブと初期データの画像ダイジェスト表を初回に GCS バケットの `assets/` へアップロードします:

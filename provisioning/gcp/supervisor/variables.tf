@@ -243,7 +243,7 @@ variable "router_public_network" {
 variable "router_target_tags" {
   description = "Network tags on contest Router VMs targeted by the optional TCP/8080 ingress firewall rule."
   type        = list(string)
-  default     = ["router"]
+  default     = ["isucon2026-router-public", "isucon-router"]
 }
 
 variable "benchmark_scale" {

@@ -270,3 +270,166 @@ func TestJumpTargets(t *testing.T) {
 		t.Fatal("unknown instance must fail")
 	}
 }
+
+func TestListTargetsScriptHandlesCommasInSQL(t *testing.T) {
+	wantSQL, err := os.ReadFile("targets.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(wantSQL), ",") {
+		t.Fatal("targets.sql fixture is expected to contain commas")
+	}
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	envCapture := filepath.Join(dir, "captured-env.yaml")
+	argsCapture := filepath.Join(dir, "captured-args.txt")
+	envPathCapture := filepath.Join(dir, "captured-env-path.txt")
+
+	fakeGcloud := `#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = "run" ] && [ "$2" = "jobs" ] && [ "$3" = "describe" ]; then
+  cat <<'JSON'
+{
+  "spec": {
+    "template": {
+      "metadata": {
+        "annotations": {
+          "run.googleapis.com/network-interfaces": "[{\"network\":\"portal-vpc\",\"subnetwork\":\"portal-subnet\"}]"
+        }
+      },
+      "spec": {
+        "template": {
+          "spec": {
+            "serviceAccountName": "migrate@test-proj.iam.gserviceaccount.com",
+            "containers": [{
+              "env": [
+                {"name": "PGHOST", "value": "10.26.16.5"},
+                {"name": "PGPORT", "value": "5432"},
+                {"name": "PGUSER", "value": "isuxportal"},
+                {"name": "ISUXPORTAL_DATABASE_URL", "value": "postgres:///isuxportal?sslmode=require"},
+                {"name": "PGPASSWORD", "valueFrom": {"secretKeyRef": {"name": "portal-db-password", "key": "latest"}}}
+              ]
+            }]
+          }
+        }
+      }
+    }
+  }
+}
+JSON
+  exit 0
+fi
+if [ "$1" = "run" ] && [ "$2" = "jobs" ] && [ "$3" = "create" ]; then
+  printf '%s\n' "$@" >"$ARGS_CAPTURE"
+  prev=""
+  for arg in "$@"; do
+    if [ "$prev" = "--set-env-vars" ]; then
+      echo "unexpected --set-env-vars usage: $arg" >&2
+      exit 91
+    fi
+    if [ "$prev" = "--env-vars-file" ]; then
+      printf '%s' "$arg" >"$ENV_PATH_CAPTURE"
+      cp "$arg" "$ENV_CAPTURE"
+    fi
+    prev="$arg"
+  done
+  exit 0
+fi
+if [ "$1" = "run" ] && [ "$2" = "jobs" ] && [ "$3" = "execute" ]; then
+  echo "exec-123"
+  exit 0
+fi
+if [ "$1" = "logging" ] && [ "$2" = "read" ]; then
+  printf 'target\t7\ti-router\t203.0.113.5\t\ti-asia\t203.0.113.1\t4\n'
+  printf 'targets-complete\n'
+  exit 0
+fi
+if [ "$1" = "run" ] && [ "$2" = "jobs" ] && [ "$3" = "delete" ]; then
+  exit 0
+fi
+echo "unexpected gcloud invocation: $*" >&2
+exit 92
+`
+	if err := os.WriteFile(filepath.Join(bin, "gcloud"), []byte(fakeGcloud), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command("bash", "list-targets.sh", "test-proj", "asia-northeast1", "portal-test-migrate")
+	env := make([]string, 0, len(os.Environ())+4)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "ISUXPORTAL_DATABASE_URL=") && !strings.HasPrefix(kv, "PATH=") {
+			env = append(env, kv)
+		}
+	}
+	env = append(env,
+		"PATH="+bin+":"+os.Getenv("PATH"),
+		"ENV_CAPTURE="+envCapture,
+		"ARGS_CAPTURE="+argsCapture,
+		"ENV_PATH_CAPTURE="+envPathCapture,
+	)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("list-targets.sh failed: %v\n%s", err, out)
+	}
+	wantOut := "7\ti-router\t203.0.113.5\t\ti-asia\t203.0.113.1\t4\n"
+	if string(out) != wantOut {
+		t.Fatalf("stdout = %q, want %q", string(out), wantOut)
+	}
+
+	argsBytes, err := os.ReadFile(argsCapture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argsText := string(argsBytes)
+	if !strings.Contains(argsText, "--env-vars-file\n") {
+		t.Fatalf("expected --env-vars-file in gcloud args:\n%s", argsText)
+	}
+	if !strings.Contains(argsText, `printf "%s" "$SQL_B64" | base64 -d`) {
+		t.Fatalf("expected base64 decode of SQL_B64 in container script:\n%s", argsText)
+	}
+
+	envBytes, err := os.ReadFile(envCapture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sqlB64 string
+	for _, line := range strings.Split(strings.TrimSpace(string(envBytes)), "\n") {
+		if after, ok := strings.CutPrefix(line, "SQL_B64: "); ok {
+			if err := json.Unmarshal([]byte(after), &sqlB64); err != nil {
+				t.Fatalf("unmarshal SQL_B64 %q: %v", after, err)
+			}
+		}
+	}
+	if sqlB64 == "" {
+		t.Fatalf("SQL_B64 missing from env-vars-file:\n%s", envBytes)
+	}
+	if strings.Contains(sqlB64, ",") {
+		t.Fatalf("SQL_B64 must not contain commas: %q", sqlB64)
+	}
+	decoded, err := decodeB64(sqlB64)
+	if err != nil {
+		t.Fatalf("base64 decode SQL_B64: %v", err)
+	}
+	if string(decoded) != string(wantSQL) {
+		t.Fatalf("decoded SQL mismatch:\ngot:\n%s\nwant:\n%s", decoded, wantSQL)
+	}
+
+	envPathBytes, err := os.ReadFile(envPathCapture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(strings.TrimSpace(string(envPathBytes))); !os.IsNotExist(err) {
+		t.Fatalf("temporary env-vars-file %q was not cleaned up on exit", string(envPathBytes))
+	}
+}
+
+func decodeB64(s string) ([]byte, error) {
+	cmd := exec.Command("base64", "-d")
+	cmd.Stdin = strings.NewReader(s)
+	return cmd.Output()
+}

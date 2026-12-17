@@ -21,6 +21,7 @@ type Config struct {
 	DatabaseURL string
 
 	RedisURL      string
+	RedisCACert   string
 	SessionSecret string
 
 	PublicURLHost string
@@ -123,6 +124,7 @@ func Load() (*Config, error) {
 		MetricsListen: os.Getenv("PORTAL_METRICS_LISTEN"),
 		DatabaseURL:   getenv("ISUXPORTAL_DATABASE_URL", "postgres://isuxportal:isuxportal@127.0.0.1:15432/isuxportal?sslmode=disable"),
 		RedisURL:      getenv("REDIS_URL", "redis://127.0.0.1:16379/0"),
+		RedisCACert:   os.Getenv("REDIS_CA_CERT"),
 		SessionSecret: getenv("ISUXPORTAL_SESSION_SECRET", "insecure-development-secret"),
 		PublicURLHost: getenv("DEFAULT_URL_HOST", "localhost:8081"),
 		Revision:      readRevision(),

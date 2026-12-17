@@ -16,10 +16,10 @@
   - ワーカー SA には対象シークレットに対する `roles/secretmanager.secretAccessor` のみを付与し、起動時に GCE Metadata Server の OAuth2 トークンで Secret Manager REST API から取得して tmpfs（`/run/supervisor.env`, mode `0600`）経由でコンテナへ渡します。
 - **ローリング更新**: `max_surge_fixed = 0`（stop-before-start）、`max_unavailable_fixed` は既定で配置ゾーン数（単一ゾーンでは `1`、3 ゾーンでは `3`、変数で上書き可）。
 - **ネットワーク**:
-  - 既定では専用 VPC + サブネット + Cloud Router + Cloud NAT + 静的外部 IP（`egress_public_ips` 出力）を作成。
+  - 既定では専用 VPC + サブネット + Cloud Router + Cloud NAT + 静的外部 IP（`egress_public_ips` 出力）を作成（本番用 `production/` は ポータルの `10.26.32.0/23` proxy-only サブネット等と重複しない `10.27.48.0/20` を既定として使用）。
   - `shared_network` を指定するとポータル VPC 等を再利用（移行中は `retain_dedicated_network = true` で段階切替可）。
   - `assign_public_ip = true` とすると NAT を経由せず各ワーカー VM に外部 IP を直接付与。
-  - `router_public_network` を指定すると、固定 egress IP（`/32`）から競技 Router（`router_target_tags`）の TCP/8080 への ingress ファイアウォールルールを作成。
+  - `router_public_network` を指定すると、固定 egress IP（`/32`）から競技 Router（`router_target_tags` 既定 `["isucon2026-router-public", "isucon-router"]`）の TCP/8080 への ingress ファイアウォールルールを作成。
 - **ターゲットルーティング**:
   - `require_router_registration = true`: ポータルの Router 登録から渡される `--host` を必須とし、未登録ジョブを `Router registration required` で拒否（共有・本番プール既定）。
   - `target_overrides`: アプリ IPv4（`ISUXBENCH_TARGET`）を Router IPv4 と HTTP Host へ変換する `bench-proxy` を生成（未登録 IP は終了コード 2 で拒否）。

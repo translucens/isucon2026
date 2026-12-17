@@ -43,14 +43,13 @@ load_infra() {
 # supervisor/Dockerfile をそのまま使い、本番の Supervisor と同じ bench のバイナリを作る。
 # タグはイメージの内容から決めるので、変更がなければ push を省く。
 build_and_push() {
-	local iid id tag digest registry
-	iid="$(mktemp)"
-	trap 'rm -f "$iid"' RETURN
+	local local_tag="isucon2026-bench-runner:local" id tag digest registry
 	log "building supervisor/Dockerfile"
 	# provenance を付けるとビルドのたびに ID が変わる
 	docker build --platform linux/amd64 --provenance=false -f "$ROOT/supervisor/Dockerfile" \
-		-t isucon2026-bench-runner:local --iidfile "$iid" "$ROOT" >&2
-	id="$(cat "$iid")"
+		-t "$local_tag" "$ROOT" >&2
+	# containerd image store では iidfile の config digest でタグ付けできないため、登録済みの ID を使う
+	id="$(docker image inspect "$local_tag" --format '{{.Id}}')"
 	tag="$(cut -d: -f2 <<<"$id" | cut -c1-16)"
 	registry="${REPOSITORY%%/*}"
 	if digest="$(gcloud artifacts docker images describe "$REPOSITORY:$tag" \

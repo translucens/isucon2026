@@ -297,25 +297,35 @@ run "default_infrastructure_and_security_invariants" {
     error_message = "Migrate Cloud Run Job must inject only PGPASSWORD from Secret Manager."
   }
 
-  # GCE COS MIGs: target sizes, singleton zero-overlap, private IP only
   assert {
-    condition     = google_compute_region_instance_group_manager.services["worker"].target_size == 1
-    error_message = "Worker MIG target_size must be 1 in normal mode."
+    condition     = length(google_storage_bucket_iam_member.avatars_public_read.condition) == 0 && google_storage_bucket_iam_member.avatars_public_read.member == "allUsers"
+    error_message = "allUsers bucket IAM binding must not specify a condition (rejected by GCP setIamPolicy)."
+  }
+
+  # GCE COS MIGs: target sizes, singleton zero-overlap, private IP only, valid redistribution shapes, COS /var noexec ExecStart
+  assert {
+    condition     = google_compute_region_instance_group_manager.services["worker"].target_size == 1 && google_compute_region_instance_group_manager.services["worker"].distribution_policy_target_shape == "EVEN" && google_compute_region_instance_group_manager.services["worker"].update_policy[0].instance_redistribution_type == "PROACTIVE"
+    error_message = "Worker MIG must run 1 instance with EVEN target shape and PROACTIVE redistribution."
   }
 
   assert {
-    condition     = google_compute_region_instance_group_manager.services["notifyloop"].target_size == 1 && google_compute_region_instance_group_manager.services["notifyloop"].update_policy[0].max_surge_fixed == 0
-    error_message = "Notifyloop MIG must run 1 instance with max_surge_fixed = 0."
+    condition     = google_compute_region_instance_group_manager.services["notifyloop"].target_size == 1 && google_compute_region_instance_group_manager.services["notifyloop"].distribution_policy_target_shape == "ANY_SINGLE_ZONE" && google_compute_region_instance_group_manager.services["notifyloop"].update_policy[0].instance_redistribution_type == "NONE" && google_compute_region_instance_group_manager.services["notifyloop"].update_policy[0].max_surge_fixed == 0
+    error_message = "Notifyloop MIG must run 1 instance with ANY_SINGLE_ZONE, NONE redistribution, and max_surge_fixed = 0."
   }
 
   assert {
-    condition     = google_compute_region_instance_group_manager.services["bot"].target_size == 0 && google_compute_region_instance_group_manager.services["bot"].update_policy[0].max_surge_fixed == 0
-    error_message = "Bot MIG must default to 0 instances with max_surge_fixed = 0."
+    condition     = google_compute_region_instance_group_manager.services["bot"].target_size == 0 && google_compute_region_instance_group_manager.services["bot"].distribution_policy_target_shape == "ANY_SINGLE_ZONE" && google_compute_region_instance_group_manager.services["bot"].update_policy[0].instance_redistribution_type == "NONE" && google_compute_region_instance_group_manager.services["bot"].update_policy[0].max_surge_fixed == 0
+    error_message = "Bot MIG must default to 0 instances with ANY_SINGLE_ZONE, NONE redistribution, and max_surge_fixed = 0."
   }
 
   assert {
     condition     = alltrue([for _, tpl in google_compute_instance_template.services : length(tpl.network_interface[0].access_config) == 0])
     error_message = "All GCE COS MIG instances must be private-IP only (no access_config)."
+  }
+
+  assert {
+    condition     = alltrue([for _, tpl in google_compute_instance_template.services : strcontains(tpl.metadata["user-data"], "ExecStart=/bin/bash /var/lib/portal/run-service.sh")])
+    error_message = "All GCE COS MIG systemd units must invoke /var/lib/portal/run-service.sh via /bin/bash because COS mounts /var noexec."
   }
 
   # Regional External Application LB, Regional Cloud Armor, Regional Certificate Manager, Cloud DNS

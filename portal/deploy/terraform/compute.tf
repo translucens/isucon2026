@@ -236,6 +236,7 @@ locals {
       join("\n", [
         for k in sort(keys(local.app_environment)) :
         "      ${k}=${local.app_environment[k]}"
+        if k != "REDIS_CA_CERT"
       ]),
       "  - path: /var/lib/portal/secrets.list",
       "    permissions: '0644'",
@@ -261,6 +262,12 @@ locals {
       "      HOME=/var/lib/portal docker-credential-gcr configure-docker --registries=\"$${REGION}-docker.pkg.dev\"",
       "      HOME=/var/lib/portal docker pull \"$${IMAGE}\"",
       "      DOCKER_ARGS=(--rm --name \"portal-$${SERVICE}\" --init --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --user 1000 --log-driver=gcplogs --env-file /var/lib/portal/env.list)",
+      "      REDIS_CA_CERT_B64=${base64encode(local.redis_ca_cert)}",
+      "      if [ -n \"$${REDIS_CA_CERT_B64}\" ]; then",
+      "        REDIS_CA_CERT=$(printf '%s' \"$${REDIS_CA_CERT_B64}\" | base64 -d)",
+      "        export REDIS_CA_CERT",
+      "        DOCKER_ARGS+=(-e REDIS_CA_CERT)",
+      "      fi",
       "      while IFS='=' read -r env_name secret_id; do",
       "        [ -z \"$${env_name}\" ] && continue",
       "        b64=$(curl -fsSL -H \"Authorization: Bearer $${TOKEN}\" \"https://secretmanager.googleapis.com/v1/projects/$${PROJECT}/secrets/$${secret_id}/versions/latest:access\" | sed -n 's/.*\"data\"[[:space:]]*:[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p')",
@@ -280,7 +287,7 @@ locals {
       "      Restart=always",
       "      RestartSec=5",
       "      TimeoutStopSec=70",
-      "      ExecStart=/var/lib/portal/run-service.sh",
+      "      ExecStart=/bin/bash /var/lib/portal/run-service.sh",
       "      ExecStop=/usr/bin/docker stop -t 60 portal-${svc}",
       "      [Install]",
       "      WantedBy=multi-user.target",
@@ -349,7 +356,7 @@ resource "google_compute_region_instance_group_manager" "services" {
   target_size               = each.value.target_size
   distribution_policy_zones = var.availability_zones
 
-  distribution_policy_target_shape = each.value.singleton ? "ANY_SINGLE_ZONE" : "ANY"
+  distribution_policy_target_shape = each.value.singleton ? "ANY_SINGLE_ZONE" : "EVEN"
 
   version {
     name              = "primary"

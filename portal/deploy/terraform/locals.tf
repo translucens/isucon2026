@@ -33,6 +33,7 @@ locals {
   psa_address            = split("/", local.psa_cidr)[0]
   psa_prefix_len         = tonumber(split("/", local.psa_cidr)[1])
   redis_scheme           = var.redis_transit_encryption_mode == "SERVER_AUTHENTICATION" ? "rediss" : "redis"
+  redis_ca_cert          = var.redis_transit_encryption_mode == "SERVER_AUTHENTICATION" ? try(google_redis_instance.portal.server_ca_certs[0].cert, "") : ""
   repository_host        = "${var.region}-docker.pkg.dev"
   repository_url         = "${local.repository_host}/${var.project_id}/${google_artifact_registry_repository.portal.repository_id}/${var.name}"
 
@@ -91,24 +92,29 @@ locals {
     ISUXPORTAL_CLOUDFORMATION_STAGING = "1"
   }
 
-  managed_environment = {
-    PORTAL_LISTEN                          = ":8081"
-    PORTAL_NOTIFYLOOP_TARGET               = "https://${var.domain_name}/admin/long_running_check"
-    DEFAULT_URL_HOST                       = var.domain_name
-    MONITOR_ENV                            = var.name
-    GCP_PROJECT                            = var.project_id
-    GCP_REGION                             = var.region
-    ISUXPORTAL_AVAILABILITY_ZONES          = join(",", var.availability_zones)
-    ISUXPORTAL_DATABASE_URL                = "postgres:///${var.application_database}?sslmode=require"
-    PGHOST                                 = google_sql_database_instance.portal.private_ip_address
-    PGPORT                                 = "5432"
-    PGUSER                                 = var.database_user
-    REDIS_URL                              = "${local.redis_scheme}://${google_redis_instance.portal.host}:${google_redis_instance.portal.port}/${var.redis_database}"
-    ISUXPORTAL_AVATAR_BUCKET               = google_storage_bucket.avatars.name
-    ISUXPORTAL_AVATAR_GCS_BUCKET           = google_storage_bucket.avatars.name
-    ISUXPORTAL_AVATAR_BASE_PATH            = "avatars/"
-    ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT = google_service_account.workloads["portal"].email
-  }
+  managed_environment = merge(
+    {
+      PORTAL_LISTEN                          = ":8081"
+      PORTAL_NOTIFYLOOP_TARGET               = "https://${var.domain_name}/admin/long_running_check"
+      DEFAULT_URL_HOST                       = var.domain_name
+      MONITOR_ENV                            = var.name
+      GCP_PROJECT                            = var.project_id
+      GCP_REGION                             = var.region
+      ISUXPORTAL_AVAILABILITY_ZONES          = join(",", var.availability_zones)
+      ISUXPORTAL_DATABASE_URL                = "postgres:///${var.application_database}?sslmode=require"
+      PGHOST                                 = google_sql_database_instance.portal.private_ip_address
+      PGPORT                                 = "5432"
+      PGUSER                                 = var.database_user
+      REDIS_URL                              = "${local.redis_scheme}://${google_redis_instance.portal.host}:${google_redis_instance.portal.port}/${var.redis_database}"
+      ISUXPORTAL_AVATAR_BUCKET               = google_storage_bucket.avatars.name
+      ISUXPORTAL_AVATAR_GCS_BUCKET           = google_storage_bucket.avatars.name
+      ISUXPORTAL_AVATAR_BASE_PATH            = "avatars/"
+      ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT = google_service_account.workloads["portal"].email
+    },
+    var.redis_transit_encryption_mode == "SERVER_AUTHENTICATION" ? {
+      REDIS_CA_CERT = local.redis_ca_cert
+    } : {},
+  )
 
   app_environment = merge(
     local.default_environment,

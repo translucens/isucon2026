@@ -14,6 +14,6 @@ token_secret_id = "ISUXPORTAL_BENCH_TOKEN"
 
 # Optional: reuse the production Portal VPC with a dedicated /20 subnetwork
 # portal_network = "projects/isucon2026-production/global/networks/isuxportal-production-vpc"
-subnet_cidr      = "10.27.32.0/20"
+subnet_cidr      = "10.27.48.0/20"
 desired_count    = 3
 assign_public_ip = true

@@ -65,6 +65,21 @@ run "dedicated_nat_and_target_overrides" {
     condition     = strcontains(module.supervisor_pool["shared"].cloud_init_rendered, "secretmanager.googleapis.com/v1/projects/") && strcontains(module.supervisor_pool["shared"].cloud_init_rendered, "ISUXPORTAL_BENCH_TOKEN")
     error_message = "COS cloud-init must fetch token from Secret Manager at boot via secret ID reference."
   }
+
+  assert {
+    condition     = strcontains(module.supervisor_pool["shared"].cloud_init_rendered, "ExecStart=/bin/bash /var/lib/supervisor/run-supervisor.sh")
+    error_message = "COS systemd unit must invoke /var/lib/supervisor/run-supervisor.sh via /bin/bash because COS mounts /var noexec."
+  }
+
+  assert {
+    condition     = strcontains(module.supervisor_pool["shared"].cloud_init_rendered, "export DOCKER_CONFIG=/run/supervisor-docker") && strcontains(module.supervisor_pool["shared"].cloud_init_rendered, "rm -rf \"$DOCKER_CONFIG\"")
+    error_message = "COS cloud-init must set DOCKER_CONFIG under /run and clean it up after docker pull so docker login never touches read-only /root."
+  }
+
+  assert {
+    condition     = toset(google_compute_firewall.router_ingress[0].target_tags) == toset(["isucon2026-router-public", "isucon-router"])
+    error_message = "Default router_target_tags must match contest Router VM tags."
+  }
 }
 
 run "shared_network_and_per_team_overrides" {

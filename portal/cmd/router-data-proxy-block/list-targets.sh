@@ -33,7 +33,28 @@ vpc_connector="$(jq -r '.spec.template.metadata.annotations["run.googleapis.com/
 network_interfaces="$(jq -c '.spec.template.metadata.annotations["run.googleapis.com/network-interfaces"] // empty' <<<"$job_json")"
 service_account="$(jq -r '.spec.template.spec.template.spec.serviceAccountName // empty' <<<"$job_json")"
 tmp_job="${job_name%-migrate}-router-targets-$(date -u +%Y%m%d%H%M%S)"
-script='printf "%s" "$SQL" | PGOPTIONS="-c default_transaction_read_only=on" psql "$ISUXPORTAL_DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 -P pager=off'
+sql_b64="$(base64 <"$here/targets.sql" | tr -d '\r\n')"
+script='printf "%s" "$SQL_B64" | base64 -d | PGOPTIONS="-c default_transaction_read_only=on" psql "$ISUXPORTAL_DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 -P pager=off'
+
+env_file="$(mktemp "${TMPDIR:-/tmp}/list-targets-env.XXXXXX")"
+created_job=""
+cleanup() {
+	rm -f "$env_file"
+	if [ -n "$created_job" ]; then
+		gcloud run jobs delete "$created_job" --project "$project" --region "$region" --quiet >/dev/null 2>&1 || true
+	fi
+}
+trap cleanup EXIT
+
+# Copy DB env vars from the migrate job and pass SQL_B64 via --env-vars-file so
+# commas or special characters never break gcloud argument parsing.
+jq -r --arg sql_b64 "$sql_b64" '
+	([.spec.template.spec.template.spec.containers[0].env[]?
+		| select(.value != null and (.name | test("^(PG|ISUXPORTAL_DATABASE)")))
+		| {key: .name, value: .value}]
+	+ [{key: "SQL_B64", value: $sql_b64}])
+	| .[] | "\(.key): \(.value | tojson)"
+' <<<"$job_json" >"$env_file"
 
 create_args=(
 	gcloud run jobs create "$tmp_job"
@@ -42,7 +63,7 @@ create_args=(
 	--image "mirror.gcr.io/library/postgres:17-alpine"
 	--command "sh"
 	--args "-c,$script"
-	--set-env-vars "SQL=$sql"
+	--env-vars-file "$env_file"
 	--max-retries 0
 )
 if [ -n "$service_account" ]; then
@@ -57,15 +78,13 @@ elif [ -n "$network_interfaces" ]; then
 	[ -n "$subnet" ] && create_args+=(--subnet "$subnet")
 fi
 
-# Copy DB env vars and secrets from the migrate job.
-while IFS= read -r env_kv; do
-	[ -n "$env_kv" ] && create_args+=(--set-env-vars "$env_kv")
-done < <(jq -r '.spec.template.spec.template.spec.containers[0].env[]? | select(.value != null and (.name | test("^(PG|ISUXPORTAL_DATABASE)"))) | "\(.name)=\(.value)"' <<<"$job_json")
-while IFS= read -r sec_kv; do
-	[ -n "$sec_kv" ] && create_args+=(--set-secrets "$sec_kv")
-done < <(jq -r '.spec.template.spec.template.spec.containers[0].env[]? | select(.valueFrom.secretKeyRef != null and (.name | test("^(PG|ISUXPORTAL_DATABASE)"))) | "\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"' <<<"$job_json")
+# Copy DB secrets from the migrate job.
+secrets_csv="$(jq -r '[.spec.template.spec.template.spec.containers[0].env[]? | select(.valueFrom.secretKeyRef != null and (.name | test("^(PG|ISUXPORTAL_DATABASE)"))) | "\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"] | join(",")' <<<"$job_json")"
+if [ -n "$secrets_csv" ]; then
+	create_args+=(--set-secrets "$secrets_csv")
+fi
 
-trap 'gcloud run jobs delete "$tmp_job" --project "$project" --region "$region" --quiet >/dev/null 2>&1 || true' EXIT
+created_job="$tmp_job"
 "${create_args[@]}" >/dev/null
 execution="$(gcloud run jobs execute "$tmp_job" --project "$project" --region "$region" --wait --format='value(metadata.name)')"
 logs="$(gcloud logging read "resource.type=cloud_run_job AND labels.\"run.googleapis.com/execution_name\"=\"$execution\"" --project "$project" --order=asc --format='value(textPayload)')"

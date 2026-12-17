@@ -2,9 +2,11 @@ package external
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +18,8 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/protobuf/proto"
 )
+
+var gceLabelValuePattern = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
 
 // GCP bundles GCS signed-URL generation (FR-REG-7) and GCE instance sync (FR-J).
 // The job queue uses PostgreSQL (internal/job.DBQueue).
@@ -58,6 +62,25 @@ func NewGCP(ctx context.Context, project, region, signServiceAccount string, tes
 	return g, nil
 }
 
+// Close releases underlying GCS and GCE API clients.
+func (g *GCP) Close() error {
+	if g == nil {
+		return nil
+	}
+	var errs []error
+	if g.storageClient != nil {
+		if err := g.storageClient.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if g.instancesClient != nil {
+		if err := g.instancesClient.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // PresignAvatarUpload generates a 600-second V4 signed PUT URL for GCS avatar upload.
 func (g *GCP) PresignAvatarUpload(ctx context.Context, bucket, key string) (string, error) {
 	if g.TestMode && g.storageClient == nil {
@@ -89,6 +112,14 @@ type GCEInstance struct {
 	BenchmarkHost    string
 }
 
+func buildContestantInstanceFilter(projectLabel string) (string, error) {
+	projectLabel = strings.TrimSpace(projectLabel)
+	if !gceLabelValuePattern.MatchString(projectLabel) {
+		return "", fmt.Errorf("invalid GCE project label %q", projectLabel)
+	}
+	return fmt.Sprintf(`labels.project=%s AND (labels.role="contestant" OR labels.role="router")`, strconv.Quote(projectLabel)), nil
+}
+
 // ListContestantInstances enumerates GCE instances labeled with project and role=contestant/router.
 func (g *GCP) ListContestantInstances(ctx context.Context, projectLabel string) ([]GCEInstance, error) {
 	if g.instancesClient == nil {
@@ -97,7 +128,10 @@ func (g *GCP) ListContestantInstances(ctx context.Context, projectLabel string) 
 	if g.Project == "" {
 		return nil, fmt.Errorf("GCP_PROJECT is not configured")
 	}
-	filter := fmt.Sprintf(`labels.project="%s" AND (labels.role="contestant" OR labels.role="router")`, projectLabel)
+	filter, err := buildContestantInstanceFilter(projectLabel)
+	if err != nil {
+		return nil, err
+	}
 	it := g.instancesClient.AggregatedList(ctx, &computepb.AggregatedListInstancesRequest{
 		Project: g.Project,
 		Filter:  proto.String(filter),
