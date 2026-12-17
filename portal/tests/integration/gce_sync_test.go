@@ -2,6 +2,7 @@ package integration_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	resources "github.com/isucon/isucon2026/portal/gen/pb/isuxportal/resources"
@@ -12,16 +13,24 @@ import (
 	"github.com/isucon/isucon2026/portal/tests/testkit"
 )
 
-func TestEC2SyncPreservesLegacyHostAndStoppedState(t *testing.T) {
+func TestGCESyncPreservesHostAndStoppedState(t *testing.T) {
 	p := testkit.Start(t)
 	ctx := context.Background()
 	team, _ := p.CreateTeam(t, "legacy")
 	e := &job.Env{DB: p.DB}
-	instances := []external.EC2Instance{}
+	instances := []external.GCEInstance{}
 	for n := int64(1); n <= 5; n++ {
-		instances = append(instances, external.EC2Instance{TeamID: team, Number: n, InstanceID: string(rune('a' + n)), PrivateIPAddress: "192.168.1.10", PublicIPAddress: "203.0.113.10", State: "running", BenchmarkHost: "app.team7-aws.127.0.0.1.nip.io"})
+		instances = append(instances, external.GCEInstance{
+			TeamID:           team,
+			Number:           n,
+			InstanceID:       fmt.Sprintf("100000000000000000%d", n),
+			PrivateIPAddress: "192.168.1.10",
+			PublicIPAddress:  "203.0.113.10",
+			State:            "running",
+			BenchmarkHost:    "app.team7-gcp.127.0.0.1.nip.io",
+		})
 	}
-	if err := e.SyncEC2Instances(ctx, instances); err != nil {
+	if err := e.SyncGCEInstances(ctx, instances); err != nil {
 		t.Fatal(err)
 	}
 	servers, err := model.TeamInstances(ctx, p.DB, team)
@@ -38,14 +47,14 @@ func TestEC2SyncPreservesLegacyHostAndStoppedState(t *testing.T) {
 	res := p.DoPB(t, "POST", "/api/bench/receive", &bench.ReceiveBenchmarkJobRequest{Token: p.Cfg.BenchToken}, nil)
 	got := &bench.ReceiveBenchmarkJobResponse{}
 	testkit.DecodePB(t, res, got)
-	if got.JobHandle == nil || got.JobHandle.TargetIpv4Address != "203.0.113.10" || got.JobHandle.ExtraCommandArgs[1] != "app.team7-aws.127.0.0.1.nip.io" {
+	if got.JobHandle == nil || got.JobHandle.TargetIpv4Address != "203.0.113.10" || got.JobHandle.ExtraCommandArgs[1] != "app.team7-gcp.127.0.0.1.nip.io" {
 		t.Fatalf("route=%v", got)
 	}
 	for n := range instances {
 		instances[n].State = "stopped"
 		instances[n].PublicIPAddress = ""
 	}
-	if err := e.SyncEC2Instances(ctx, instances); err != nil {
+	if err := e.SyncGCEInstances(ctx, instances); err != nil {
 		t.Fatal(err)
 	}
 	servers, err = model.TeamInstances(ctx, p.DB, team)
@@ -59,15 +68,15 @@ func TestEC2SyncPreservesLegacyHostAndStoppedState(t *testing.T) {
 	if err != nil || router.PublicIP.Valid {
 		t.Fatalf("router=%v err=%v", router, err)
 	}
-	if err := e.SyncEC2Instances(ctx, append(instances, instances[0])); err == nil {
+	if err := e.SyncGCEInstances(ctx, append(instances, instances[0])); err == nil {
 		t.Fatal("duplicate assignments must fail")
 	}
-	if err := model.RegisterTeamRouter(ctx, p.DB, team, "cfn-router", "192.168.1.1", "203.0.113.20"); err != nil {
+	if err := model.RegisterTeamRouter(ctx, p.DB, team, "999999999999", "192.168.10.10", "203.0.113.20"); err != nil {
 		t.Fatal(err)
 	}
 	router, err = model.FindTeamRouter(ctx, p.DB, team)
 	if err != nil || router.BenchmarkHost.Valid {
-		t.Fatalf("CFn must reset legacy host: %v %v", router, err)
+		t.Fatalf("Terraform registration must reset synced host: %v %v", router, err)
 	}
 }
 

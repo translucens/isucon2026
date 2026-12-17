@@ -16,7 +16,7 @@ export class AdminTeamCloudFormationDownloadButton extends React.Component<Props
       const templateBase64 = `data:text/plain,${encodeURIComponent(cf.template)}`;
       const linkElement = document.createElement('a')
       linkElement.href = templateBase64
-      linkElement.download = `cf_${this.props.teamId}_${this.props.type}.yaml`
+      linkElement.download = `tf_${this.props.teamId}_${this.props.type}.tf`
       linkElement.click()
     } catch (e) {
       console.error("Download Error:", e)

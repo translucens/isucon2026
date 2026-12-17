@@ -1,63 +1,77 @@
 #!/usr/bin/env bash
-# list-targets.sh [cluster] > targets.tsv
+# list-targets.sh [project] [region] [service] > targets.tsv
 #
-# Runs targets.sql once in a read-only transaction from a throwaway Fargate task.
-# The task reuses the portal service's database, credentials, network and log group,
-# and its task definition is deregistered afterwards.
+# Runs targets.sql once in a read-only transaction using Cloud SQL / PostgreSQL
+# credentials from Google Secret Manager via a one-off Cloud Run Job or local psql
+# when ISUXPORTAL_DATABASE_URL is already set in the operator environment.
 set -euo pipefail
 
-cluster="${1:-portal-production}"
+project="${1:-${GCP_PROJECT:-}}"
+region="${2:-${GCP_REGION:-asia-northeast1}}"
+job_name="${3:-portal-production-migrate}"
 here="$(cd "$(dirname "$0")" && pwd)"
 sql="$(cat "$here/targets.sql")"
 
-service="$(aws ecs describe-services --cluster "$cluster" --services portal --query 'services[0]' --output json)"
-definition="$(aws ecs describe-task-definition --task-definition "$(jq -r .taskDefinition <<<"$service")" --query taskDefinition --output json)"
-network="$(jq -c .networkConfiguration <<<"$service")"
-container="$(jq -c '.containerDefinitions[] | select(.name == "portal")' <<<"$definition")"
-env_value() { jq -er --arg name "$1" '.environment[] | select(.name == $name) | .value' <<<"$container"; }
-secret() { jq -er --arg name "$1" '.secrets[] | select(.name == $name) | .valueFrom' <<<"$container"; }
+if [ -n "${ISUXPORTAL_DATABASE_URL:-}" ]; then
+	PGOPTIONS="-c default_transaction_read_only=on" \
+		psql "$ISUXPORTAL_DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 -P pager=off <<<"$sql" \
+		| awk -F'\t' '$1 == "target" { sub(/^target\t/, ""); print }'
+	exit 0
+fi
 
-host="$(env_value PGHOST)"
-database="$(env_value ISUXPORTAL_DATABASE_URL | sed -E 's#^postgres(ql)?://[^/]*/([^?]+).*#\2#')"
-log_group="$(jq -er '.logConfiguration.options["awslogs-group"]' <<<"$container")"
-region="$(jq -er '.logConfiguration.options["awslogs-region"]' <<<"$container")"
-family="$cluster-router-targets-oneoff"
-prefix="router-targets-$(date -u +%Y%m%dT%H%M%S)"
-echo "database $database on $host" >&2
+if [ -z "$project" ]; then
+	project="$(gcloud config get-value project 2>/dev/null || true)"
+fi
+if [ -z "$project" ]; then
+	echo "usage: list-targets.sh <gcp-project> [region] [migrate-job-name]" >&2
+	echo "   or: ISUXPORTAL_DATABASE_URL=postgres://... list-targets.sh" >&2
+	exit 2
+fi
 
-script='wget -q -O /tmp/rds.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem && printf "%s" "$SQL" | psql -X -q -A -t -v ON_ERROR_STOP=1 -P pager=off'
-containers="$(jq -n --arg sql "$sql" --arg script "$script" --arg host "$host" --arg database "$database" \
-	--arg user "$(secret PGUSER)" --arg password "$(secret PGPASSWORD)" \
-	--arg group "$log_group" --arg region "$region" --arg prefix "$prefix" '[{
-	name: "sql", image: "public.ecr.aws/docker/library/postgres:17-alpine", essential: true,
-	command: ["sh", "-c", $script],
-	environment: [
-		{name: "PGHOST", value: $host},
-		{name: "PGDATABASE", value: $database},
-		{name: "PGSSLMODE", value: "verify-full"},
-		{name: "PGSSLROOTCERT", value: "/tmp/rds.pem"},
-		{name: "PGOPTIONS", value: "-c default_transaction_read_only=on"},
-		{name: "SQL", value: $sql}],
-	secrets: [{name: "PGUSER", valueFrom: $user}, {name: "PGPASSWORD", valueFrom: $password}],
-	logConfiguration: {logDriver: "awslogs", options: {
-		"awslogs-group": $group, "awslogs-region": $region, "awslogs-stream-prefix": $prefix}}}]')"
+job_json="$(gcloud run jobs describe "$job_name" --project "$project" --region "$region" --format=json)"
+vpc_connector="$(jq -r '.spec.template.metadata.annotations["run.googleapis.com/vpc-access-connector"] // empty' <<<"$job_json")"
+network_interfaces="$(jq -c '.spec.template.metadata.annotations["run.googleapis.com/network-interfaces"] // empty' <<<"$job_json")"
+service_account="$(jq -r '.spec.template.spec.template.spec.serviceAccountName // empty' <<<"$job_json")"
+tmp_job="${job_name%-migrate}-router-targets-$(date -u +%Y%m%d%H%M%S)"
+script='printf "%s" "$SQL" | PGOPTIONS="-c default_transaction_read_only=on" psql "$ISUXPORTAL_DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 -P pager=off'
 
-arn="$(aws ecs register-task-definition --family "$family" --network-mode awsvpc --requires-compatibilities FARGATE \
-	--cpu 256 --memory 512 --execution-role-arn "$(jq -r .executionRoleArn <<<"$definition")" \
-	--container-definitions "$containers" --query 'taskDefinition.taskDefinitionArn' --output text)"
-trap 'aws ecs deregister-task-definition --task-definition "$arn" --query taskDefinition.status --output text >&2' EXIT
+create_args=(
+	gcloud run jobs create "$tmp_job"
+	--project "$project"
+	--region "$region"
+	--image "mirror.gcr.io/library/postgres:17-alpine"
+	--command "sh"
+	--args "-c,$script"
+	--set-env-vars "SQL=$sql"
+	--max-retries 0
+)
+if [ -n "$service_account" ]; then
+	create_args+=(--service-account "$service_account")
+fi
+if [ -n "$vpc_connector" ]; then
+	create_args+=(--vpc-connector "$vpc_connector")
+elif [ -n "$network_interfaces" ]; then
+	net="$(jq -r 'fromjson[0].network // empty' <<<"$network_interfaces")"
+	subnet="$(jq -r 'fromjson[0].subnetwork // empty' <<<"$network_interfaces")"
+	[ -n "$net" ] && create_args+=(--network "$net")
+	[ -n "$subnet" ] && create_args+=(--subnet "$subnet")
+fi
 
-task="$(aws ecs run-task --cluster "$cluster" --launch-type FARGATE --task-definition "$arn" \
-	--network-configuration "$(jq -c '{awsvpcConfiguration: .awsvpcConfiguration}' <<<"$network")" \
-	--query 'tasks[0].taskArn' --output text)"
-aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task"
-stopped="$(aws ecs describe-tasks --cluster "$cluster" --tasks "$task" --query 'tasks[0]' --output json)"
-events="$(aws logs get-log-events --log-group-name "$log_group" --log-stream-name "$prefix/sql/${task##*/}" \
-	--start-from-head --output json)"
-if [ "$(jq -r '.containers[0].exitCode' <<<"$stopped")" != 0 ] ||
-	! jq -e 'any(.events[]; .message == "targets-complete")' <<<"$events" >/dev/null; then
-	jq -r '.events[].message' <<<"$events" >&2
-	echo "query task failed: $(jq -r '.stoppedReason' <<<"$stopped")" >&2
+# Copy DB env vars and secrets from the migrate job.
+while IFS= read -r env_kv; do
+	[ -n "$env_kv" ] && create_args+=(--set-env-vars "$env_kv")
+done < <(jq -r '.spec.template.spec.template.spec.containers[0].env[]? | select(.value != null and (.name | test("^(PG|ISUXPORTAL_DATABASE)"))) | "\(.name)=\(.value)"' <<<"$job_json")
+while IFS= read -r sec_kv; do
+	[ -n "$sec_kv" ] && create_args+=(--set-secrets "$sec_kv")
+done < <(jq -r '.spec.template.spec.template.spec.containers[0].env[]? | select(.valueFrom.secretKeyRef != null and (.name | test("^(PG|ISUXPORTAL_DATABASE)"))) | "\(.name)=\(.valueFrom.secretKeyRef.name):\(.valueFrom.secretKeyRef.key)"' <<<"$job_json")
+
+trap 'gcloud run jobs delete "$tmp_job" --project "$project" --region "$region" --quiet >/dev/null 2>&1 || true' EXIT
+"${create_args[@]}" >/dev/null
+execution="$(gcloud run jobs execute "$tmp_job" --project "$project" --region "$region" --wait --format='value(metadata.name)')"
+logs="$(gcloud logging read "resource.type=cloud_run_job AND labels.\"run.googleapis.com/execution_name\"=\"$execution\"" --project "$project" --order=asc --format='value(textPayload)')"
+if ! grep -qx "targets-complete" <<<"$logs"; then
+	printf '%s\n' "$logs" >&2
+	echo "query job failed: $execution" >&2
 	exit 1
 fi
-jq -r '.events[].message | select(startswith("target\t")) | sub("^target\t"; "")' <<<"$events"
+awk -F'\t' '$1 == "target" { sub(/^target\t/, ""); print }' <<<"$logs"

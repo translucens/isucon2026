@@ -13,30 +13,32 @@ spec.loader.exec_module(register)
 
 
 class RegistrationTest(unittest.TestCase):
-    def test_metadata_uses_imdsv2_and_reads_fresh_values(self):
+    def test_metadata_uses_gce_metadata_flavor_header(self):
         requests = []
 
         def request(req, timeout):
             requests.append(req)
-            value = b"imds-token" if req.get_method() == "PUT" else b"203.0.113.2\n"
-            return io.BytesIO(value)
+            return io.BytesIO(b"203.0.113.2\n")
 
         with patch.object(register, "urlopen", request):
-            self.assertEqual(register.metadata()("public-ipv4"), "203.0.113.2")
-        self.assertEqual(requests[0].get_method(), "PUT")
+            self.assertEqual(
+                register.metadata()(
+                    "instance/network-interfaces/0/access-configs/0/external-ip"
+                ),
+                "203.0.113.2",
+            )
         self.assertEqual(
-            requests[1].get_header("X-aws-ec2-metadata-token"), "imds-token"
+            requests[0].full_url,
+            "http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip",
         )
+        self.assertEqual(requests[0].get_header("Metadata-flavor"), "Google")
 
-    def test_report_is_registration_only_and_carries_real_instance_metadata(self):
+    def test_report_is_registration_only_and_carries_real_gce_router_metadata(self):
         metadata = {
-            "instance-id": "i-0123456789abcdef0",
-            "local-ipv4": "192.168.11.10",
-            "public-ipv4": "203.0.113.5",
-            "network/interfaces/macs/": "aa/\nbb/",
-            "network/interfaces/macs/aa/device-number": "0",
-            "network/interfaces/macs/bb/device-number": "1",
-            "network/interfaces/macs/bb/local-ipv4s": "192.168.10.10",
+            "instance/id": "1234567890123456789",
+            "instance/network-interfaces/0/ip": "192.168.11.10",
+            "instance/network-interfaces/1/ip": "192.168.10.10",
+            "instance/network-interfaces/0/access-configs/0/external-ip": "203.0.113.5",
         }
         requests = []
 
@@ -59,10 +61,33 @@ class RegistrationTest(unittest.TestCase):
             {
                 "token": "signed",
                 "number": 5,
-                "instance_id": metadata["instance-id"],
+                "instance_id": "1234567890123456789",
                 "private_ipv4_address": "192.168.10.10",
-                "public_ipv4_address": metadata["public-ipv4"],
+                "public_ipv4_address": "203.0.113.5",
             },
+        )
+
+    def test_server_uses_primary_nic_ip(self):
+        metadata = {
+            "instance/id": "9876543210",
+            "instance/network-interfaces/0/ip": "192.168.1.10",
+            "instance/network-interfaces/0/access-configs/0/external-ip": "203.0.113.1",
+        }
+        requests = []
+
+        def request(req, timeout):
+            requests.append(req)
+            response = io.BytesIO(b"")
+            response.status = 204
+            return response
+
+        with patch.object(register, "urlopen", request):
+            register.register(
+                {"host": "portal.example", "token": "signed", "number": 1},
+                metadata.__getitem__,
+            )
+        self.assertEqual(
+            json.loads(requests[0].data)["private_ipv4_address"], "192.168.1.10"
         )
 
     def test_failed_registration_is_retried_by_systemd(self):

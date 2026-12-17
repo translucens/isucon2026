@@ -25,13 +25,17 @@ RSpec.describe 'envcheck API' do
   end
 
   describe 'GET /api/env_check_info（FR-E-1: JSON）' do
-    it 'returns ami/az info with checker token' do
+    it 'returns image/zone info with checker token' do
       res = portal_get('/api/env_check_info', { 'name' => 'test-boot', 'token' => checker_token(team_id: team1.id) }, timing_headers)
       expect(res.code).to eq('200')
       expect(res['content-type']).to include('application/json')
       body = JSON.parse(res.body)
-      expect(body['ami_id']).to eq('ami-test')
-      expect(body['ami_ids']).to eq(['ami-test'])
+      expected_image = ENV.fetch('ISUXPORTAL_TEST_IMAGE', 'projects/isucon2026-test/global/images/isucon2026-envcheck')
+      expect(body['image']).to eq(expected_image)
+      expect(body['images']).to eq([expected_image])
+      expect(body['zone']).to eq(team1.availability_zone)
+      expect(body['ami_id']).to eq(expected_image)
+      expect(body['ami_ids']).to eq([expected_image])
       expect(body['az_id']).to eq(team1.availability_zone)
     end
 
@@ -120,13 +124,14 @@ RSpec.describe 'envcheck API' do
   end
 
   describe 'GET /api/registration/env_check' do
-    it 'returns CFn template with embedded checker token' do
+    it 'returns Terraform template with embedded checker token' do
       leader = team1.members.first
       res = portal_get('/api/registration/env_check', {}, timing_headers('X-Isux-Session-Contestant-Id' => leader.id.to_s))
       expect(res.code).to eq('200')
       body = Isuxportal::Proto::Services::Registration::GetEnvCheckInformationResponse.decode(res.body)
-      expect(body.template).to include('AWSTemplateFormatVersion')
-      expect(body.template).to include('ami-test')
+      expected_image = ENV.fetch('ISUXPORTAL_TEST_IMAGE', 'projects/isucon2026-test/global/images/isucon2026-envcheck')
+      expect(body.template).to include('provider "google"')
+      expect(body.template).to include(expected_image)
       expect(body.template).to include(team1.availability_zone)
       expect(body.status).to eq(:NOT_STARTED)
     end

@@ -26,7 +26,7 @@ type Env struct {
 	Discord *external.Discord
 	GitHub  *external.GitHub
 	Push    *external.WebPush
-	AWS     *external.AWS
+	GCP     *external.GCP
 	SSH     *external.SSHExecutor
 
 	queue Queue

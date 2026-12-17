@@ -16,10 +16,12 @@ type Instance struct {
 	Number         int    `json:"number"`
 	Name           string `json:"name"`
 	VPC            string `json:"vpc"`
+	DataVPC        string `json:"data_vpc,omitempty"`
 	AZ             string `json:"az"`
 	State          string `json:"state"`
 	Type           string `json:"type"`
 	AMI            string `json:"ami"`
+	ImageFamily    string `json:"image_family,omitempty"`
 	Subnet         string `json:"subnet"`
 	PrivateIP      string `json:"private_ip"`
 	Interfaces     string `json:"interfaces"`
@@ -47,7 +49,7 @@ func Topology(s Snapshot) []string {
 	seen := map[int]bool{}
 	ids := map[string]bool{}
 	self := false
-	vpc, az := "", ""
+	dataVPC, az := "", ""
 	for _, i := range s.Instances {
 		if i.ID == s.Self {
 			self = true
@@ -57,25 +59,32 @@ func Topology(s Snapshot) []string {
 		}
 		seen[i.Number] = true
 		if i.ID == "" || ids[i.ID] {
-			failures = append(failures, "missing or duplicate EC2 instance ID")
+			failures = append(failures, "missing or duplicate GCE instance ID")
 		}
 		ids[i.ID] = true
-		if vpc == "" {
-			vpc = i.VPC
+		instDataVPC := i.DataVPC
+		if instDataVPC == "" {
+			instDataVPC = i.VPC
+		}
+		if dataVPC == "" {
+			dataVPC = instDataVPC
 			az = i.AZ
 		}
-		if i.VPC == "" || i.VPC != vpc {
-			failures = append(failures, i.ID+": instances are not in the same VPC")
+		if instDataVPC == "" || instDataVPC != dataVPC {
+			failures = append(failures, i.ID+": instances are not in the same data VPC")
+		}
+		if i.Number == 5 && i.DataVPC != "" && i.VPC != "" && i.VPC == i.DataVPC {
+			failures = append(failures, i.ID+": router public and data interfaces must be in separate VPCs")
 		}
 		if i.AZ == "" || i.AZ != az {
-			failures = append(failures, i.ID+": instances are not in the same AZ")
+			failures = append(failures, i.ID+": instances are not in the same zone")
 		}
 		wantInterfaces := 1
 		if i.Number == 5 {
 			wantInterfaces = 2
 		}
 		if i.InterfaceCount != wantInterfaces || i.VolumeCount != 1 {
-			failures = append(failures, i.ID+": incorrect number of ENIs or volumes")
+			failures = append(failures, i.ID+": incorrect number of network interfaces or disks")
 		}
 		if i.State != "running" {
 			failures = append(failures, i.ID+": instance is not running")
@@ -86,6 +95,7 @@ func Topology(s Snapshot) []string {
 	}
 	return failures
 }
+
 func Compare(baseline, current Snapshot) []string {
 	failures := Topology(current)
 	expected := map[int]Instance{}
@@ -94,14 +104,14 @@ func Compare(baseline, current Snapshot) []string {
 	}
 	for _, i := range current.Instances {
 		if !reflect.DeepEqual(expected[i.Number], i) {
-			failures = append(failures, fmt.Sprintf("instance %d: AWS resources differ from provisioning", i.Number))
+			failures = append(failures, fmt.Sprintf("instance %d: GCP resources differ from provisioning", i.Number))
 		}
 	}
 	if baseline.Self != current.Self || baseline.Team != current.Team {
 		failures = append(failures, "environment identity changed")
 	}
 	if baseline.Routes != current.Routes || baseline.ACLs != current.ACLs {
-		failures = append(failures, "AWS routes changed")
+		failures = append(failures, "GCP routes or firewalls changed")
 	}
 	if !reflect.DeepEqual(baseline.Router, current.Router) {
 		failures = append(failures, "router runtime, access restrictions or protected files changed")
@@ -142,6 +152,7 @@ func NormalizeRuntime(data []byte) (string, error) {
 	b, err := json.Marshal(value)
 	return string(b), err
 }
+
 func canonicalSet(values []string) string {
 	for i, value := range values {
 		var decoded any
@@ -156,8 +167,8 @@ func canonicalSet(values []string) string {
 	return string(b)
 }
 
-// AWS describes unordered resource collections. Sort their nested sets as well;
-// live nftables rules deliberately do not use this normalization.
+// Cloud APIs describe unordered resource collections. Sort their nested sets as
+// well; live nftables rules deliberately do not use this normalization.
 func sortJSONSets(value any) {
 	switch v := value.(type) {
 	case map[string]any:

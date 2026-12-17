@@ -59,12 +59,12 @@ func installedState(t *testing.T, ruleset, base []byte) routerState {
 }
 
 func TestTemplateRunsBlockCommand(t *testing.T) {
-	template, err := os.ReadFile("../../internal/cloudformation/templates/contest.yaml.tmpl")
+	template, err := os.ReadFile("../../internal/cloudformation/templates/contest.tf.tmpl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(template), "\n              "+blockCommand+"\n") != 1 {
-		t.Fatal("contest.yaml.tmpl must run blockCommand on the Router")
+	if strings.Count(string(template), blockCommand) != 1 {
+		t.Fatal("contest.tf.tmpl must run blockCommand on the Router")
 	}
 }
 
@@ -191,10 +191,10 @@ func TestDecideRefuses(t *testing.T) {
 		}
 	}
 
-	pulumi := installedState(t, fixture(t, "before.json"), base)
-	pulumi.registration = false
-	if d, err := decide(testTarget, pulumi); err != nil || d.skip == "" {
-		t.Errorf("Pulumi Router: %+v, %v", d, err)
+	terraform := installedState(t, fixture(t, "before.json"), base)
+	terraform.registration = false
+	if d, err := decide(testTarget, terraform); err != nil || d.skip == "" {
+		t.Errorf("Terraform Router: %+v, %v", d, err)
 	}
 	pending := installedState(t, fixture(t, "before.json"), nil)
 	if d, err := decide(testTarget, pending); err != nil || d.skip == "" {

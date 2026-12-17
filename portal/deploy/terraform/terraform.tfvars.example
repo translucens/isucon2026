@@ -1,0 +1,61 @@
+# Copy to <env>.tfvars (gitignored) and replace placeholder values.
+# NEVER put secret values in tfvars; populate Secret Manager versions out-of-band.
+
+project_id         = "isucon2026-portal-dev"
+name               = "portal-develop"
+region             = "asia-northeast1"
+availability_zones = ["asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"]
+
+nat_ip_count        = 1
+domain_name         = "portal-dev.example.com"
+dns_management      = "cloud_dns"
+cloud_dns_zone_name = "REPLACE_ME_CLOUD_DNS_ZONE"
+
+github_repository  = "isucon/isucon2026"
+github_environment = "portal-develop"
+
+portal_desired_count = 2
+portal_max_count     = 10
+worker_machine_type  = "e2-small"
+
+database_tier       = "db-custom-2-7680"
+deletion_protection = true
+
+redis_tier                    = "STANDARD_HA"
+redis_memory_size_gb          = 1
+redis_transit_encryption_mode = "DISABLED"
+
+standby               = false
+enable_bot            = false
+enable_bot_in_standby = false
+
+# Only secret KEY NAMES belong here; values live exclusively in Google Secret Manager.
+secret_keys = [
+  "ISUXPORTAL_SESSION_SECRET",
+  "ISUXPORTAL_BYPASS_SECRET",
+  "ISUXPORTAL_CHECKER_SECRET",
+  "ISUXPORTAL_BENCH_TOKEN",
+  "ISUXPORTAL_ADMIN_PASSWORD",
+  "ISUXPORTAL_GITHUB_CLIENT_SECRET",
+  "ISUXPORTAL_DISCORD_CHANNEL_ID",
+  "ISUXPORTAL_DISCORD_CLIENT_SECRET",
+  "ISUXPORTAL_SLACK_WEBHOOK_URL",
+]
+
+# Non-secret runtime configuration only.
+environment = {
+  ISUXPORTAL_TIMING_CONTEST_START   = "2026-10-04T10:00:00+09:00"
+  ISUXPORTAL_TIMING_CONTEST_END     = "2026-10-04T20:00:00+09:00"
+  ISUXPORTAL_ADMIN_ONLY             = "1"
+  ISUXPORTAL_ADMIN_LOGIN            = "admin"
+  ISUXPORTAL_GITHUB_CLIENT_ID       = "REPLACE_ME"
+  ISUXPORTAL_DISCORD_CLIENT_ID      = "REPLACE_ME"
+  # Pin concrete image refs (.../global/images/<image-name>) for contest freeze;
+  # .../global/images/family/<family> is also supported during development.
+  ISUXPORTAL_TEST_IMAGE             = "projects/REPLACE_ME/global/images/isucon2026-envcheck-YYYYMMDD"
+  ISUXPORTAL_CONTEST_IMAGE          = "projects/REPLACE_ME/global/images/isucon2026-problem-server-YYYYMMDD"
+  ISUXPORTAL_ROUTER_IMAGE           = "projects/REPLACE_ME/global/images/isucon2026-router-YYYYMMDD"
+  ISUXPORTAL_CLOUDFORMATION_STAGING = "1"
+}
+
+alert_email_address = ""

@@ -1,0 +1,421 @@
+# GCP Terraform for ISUCON2026 Contest
+
+terraform {
+  required_version = ">= 1.5"
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 6.0"
+    }
+  }
+}
+
+variable "project_id" {
+  description = "GCP project ID for ISUCON2026 contest environment"
+  type        = string
+}
+
+provider "google" {
+  project = var.project_id
+  region  = "{{.Region}}"
+  zone    = "{{.Zone}}"
+}
+{{- if $.ImageFamily}}
+
+data "google_compute_image" "service" {
+  project = "{{$.ImageFamily.Project}}"
+  family  = "{{$.ImageFamily.Family}}"
+}
+{{- end}}
+{{- if $.RouterImageFamily}}
+
+data "google_compute_image" "router" {
+  project = "{{$.RouterImageFamily.Project}}"
+  family  = "{{$.RouterImageFamily.Family}}"
+}
+{{- end}}
+
+resource "google_project_service" "compute" {
+  service            = "compute.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_project_service" "iam" {
+  service            = "iam.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_service_account" "envcheck" {
+  account_id   = "isucon2026-contest-{{.TeamID}}"
+  display_name = "ISUCON2026 Contest Environment Check"
+  depends_on   = [google_project_service.iam]
+}
+
+resource "google_project_iam_member" "envcheck_viewer" {
+  project = var.project_id
+  role    = "roles/compute.viewer"
+  member  = "serviceAccount:${google_service_account.envcheck.email}"
+}
+
+resource "google_compute_network" "public_vpc" {
+  name                    = "isucon2026-contest-public"
+  auto_create_subnetworks = false
+  mtu                     = 1460
+  depends_on              = [google_project_service.compute]
+}
+
+resource "google_compute_network" "data_vpc" {
+  name                    = "isucon2026-contest-data"
+  auto_create_subnetworks = false
+  mtu                     = 8896
+  depends_on              = [google_project_service.compute]
+}
+
+resource "google_compute_subnetwork" "router_public" {
+  name          = "isucon2026-router-public"
+  ip_cidr_range = "192.168.11.0/24"
+  region        = "{{.Region}}"
+  network       = google_compute_network.public_vpc.id
+}
+
+resource "google_compute_subnetwork" "router_data" {
+  name          = "isucon2026-router-data"
+  ip_cidr_range = "192.168.10.0/24"
+  region        = "{{.Region}}"
+  network       = google_compute_network.data_vpc.id
+}
+
+resource "google_compute_address" "router" {
+  name       = "isucon2026-contest-router"
+  region     = "{{.Region}}"
+  depends_on = [google_project_service.compute]
+}
+
+resource "google_compute_firewall" "router_public_ingress" {
+  name          = "isucon2026-router-public-ingress"
+  network       = google_compute_network.public_vpc.id
+  direction     = "INGRESS"
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["isucon-router"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["8080", "443"]
+  }
+}
+
+resource "google_compute_firewall" "router_data_ingress" {
+  name          = "isucon2026-router-data-ingress"
+  network       = google_compute_network.data_vpc.id
+  direction     = "INGRESS"
+  source_ranges = ["192.168.1.0/24", "192.168.2.0/24", "192.168.3.0/24", "192.168.4.0/24"]
+  target_tags   = ["isucon-router"]
+
+  allow {
+    protocol = "all"
+  }
+}
+
+resource "google_compute_firewall" "server_ssh_ingress" {
+  name          = "isucon2026-server-ssh-ingress"
+  network       = google_compute_network.data_vpc.id
+  direction     = "INGRESS"
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["isucon-server"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
+  }
+}
+
+resource "google_compute_firewall" "server_internal_ingress" {
+  name          = "isucon2026-server-internal-ingress"
+  network       = google_compute_network.data_vpc.id
+  direction     = "INGRESS"
+  source_ranges = ["192.168.10.10/32", "192.168.1.0/24", "192.168.2.0/24", "192.168.3.0/24", "192.168.4.0/24"]
+  target_tags   = ["isucon-server"]
+
+  allow {
+    protocol = "all"
+  }
+}
+
+resource "google_compute_firewall" "server_block_router_public" {
+  name               = "isucon2026-server-block-router-public"
+  network            = google_compute_network.data_vpc.id
+  direction          = "EGRESS"
+  priority           = 100
+  destination_ranges = ["${google_compute_address.router.address}/32", "192.168.11.0/24"]
+  target_tags        = ["isucon-server"]
+
+  deny {
+    protocol = "all"
+  }
+}
+{{range .ContestServers}}
+resource "google_compute_subnetwork" "{{.ID}}" {
+  name          = "isucon2026-{{.ID}}"
+  ip_cidr_range = "192.168.{{.Number}}.0/24"
+  region        = "{{$.Region}}"
+  network       = google_compute_network.data_vpc.id
+}
+
+resource "google_compute_address" "{{.ID}}" {
+  name       = "isucon2026-contest-{{.ID}}"
+  region     = "{{$.Region}}"
+  depends_on = [google_project_service.compute]
+}
+{{$server := .}}{{range $.ContestServers}}{{if ne .Number $server.Number}}
+resource "google_compute_route" "{{$server.ID}}_to_{{.ID}}" {
+  name        = "isucon2026-{{$server.ID}}-to-{{.ID}}"
+  network     = google_compute_network.data_vpc.id
+  dest_range  = "192.168.{{.Number}}.10/32"
+  next_hop_ip = "192.168.10.10"
+  priority    = 100
+  tags        = ["isucon-{{$server.ID}}"]
+  depends_on  = [google_compute_subnetwork.{{.ID}}, google_compute_instance.router]
+}
+{{end}}{{end}}
+resource "google_compute_instance" "{{.ID}}" {
+  name         = "isucon2026-contest-{{.Number}}"
+  machine_type = "{{.MachineType}}"
+  zone         = "{{$.Zone}}"
+  tags         = ["isucon-server", "isucon-{{.ID}}"]
+
+  labels = {
+    project             = "isucon2026"
+    role                = "contestant"
+    isucon_team_id      = "{{$.TeamID}}"
+    isucon_instance_num = "{{.Number}}"
+  }
+
+  boot_disk {
+    initialize_params {
+{{- if not .Region}}
+      image                  = {{$.ServiceImageHCL}}
+      size                   = 60
+      type                   = "hyperdisk-balanced"
+      provisioned_iops       = 6000
+      provisioned_throughput = 200
+{{- else}}
+      image = {{$.ServiceImageHCL}}
+      size  = 60
+      type  = "hyperdisk-balanced"
+{{- end}}
+    }
+  }
+
+  network_interface {
+    subnetwork = google_compute_subnetwork.{{.ID}}.id
+    network_ip = "192.168.{{.Number}}.10"
+    access_config {
+      nat_ip = google_compute_address.{{.ID}}.address
+    }
+  }
+
+  service_account {
+    email  = google_service_account.envcheck.email
+    scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+  }
+
+  metadata = {
+    user-data = <<-EOT
+      #cloud-config
+{{template "admin_ssh" $}}      write_files:
+      - path: /etc/isucon/envcheck.json
+        permissions: '0600'
+        content: '{"service_image":"{{$.ServiceImageJSON}}","router_image":"{{$.RouterImageJSON}}","types":["c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2"]}'
+      - path: /opt/isucon-env-checker/portal_credentials.json
+        permissions: '0600'
+        encoding: b64
+        content: '{{$.PortalCredentials}}'
+      - path: /etc/isucon/registration.json
+        permissions: '0600'
+        encoding: b64
+        content: '{{$.Registration .Number}}'
+      - path: /opt/isucon-registration/register.py
+        permissions: '0700'
+        encoding: gz+b64
+        content: '{{$.RegistrationScript}}'
+{{template "contest_registration_service" $}}      runcmd:
+{{template "ssh_public_keys" $}}{{if .Region}}        - sed -i -e 's/^ISUREAL_REGION=.*/ISUREAL_REGION={{.Region}}/' -e 's/^ISUREAL_DB_HOST=.*/ISUREAL_DB_HOST=192.168.4.10/' /home/isucon/env.sh
+        - systemctl enable --now isureal-go nginx
+        - systemctl enable --now isureal-guard
+{{else}}        - systemctl enable --now postgresql
+{{end}}        - systemctl daemon-reload
+        - systemctl enable --now --no-block isucon-register.service
+        - systemctl enable --now --no-block envcheck.service
+    EOT
+  }
+
+  depends_on = [google_project_iam_member.envcheck_viewer{{range $.ContestServers}}{{if ne .Number $server.Number}}, google_compute_route.{{$server.ID}}_to_{{.ID}}{{end}}{{end}}]
+}
+
+output "{{.ID}}_public_ip" {
+  value = google_compute_address.{{.ID}}.address
+}
+{{end}}
+resource "google_compute_instance" "router" {
+  name           = "isucon2026-contest-router"
+  machine_type   = "c4-highcpu-2"
+  zone           = "{{.Zone}}"
+  can_ip_forward = true
+  tags           = ["isucon-router"]
+
+  labels = {
+    project             = "isucon2026"
+    role                = "router"
+    isucon_team_id      = "{{.TeamID}}"
+    isucon_instance_num = "5"
+  }
+
+  boot_disk {
+    initialize_params {
+      image = {{.RouterImageHCL}}
+      size  = 20
+      type  = "hyperdisk-balanced"
+    }
+  }
+
+  network_interface {
+    subnetwork = google_compute_subnetwork.router_public.id
+    network_ip = "192.168.11.10"
+    access_config {
+      nat_ip = google_compute_address.router.address
+    }
+  }
+
+  network_interface {
+    subnetwork = google_compute_subnetwork.router_data.id
+    network_ip = "192.168.10.10"
+  }
+
+  service_account {
+    email  = google_service_account.envcheck.email
+    scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+  }
+
+  metadata = {
+    enable-oslogin         = "FALSE"
+    block-project-ssh-keys = "true"
+    isucon-benchmark-host  = "{{.AppHost}}"
+    user-data              = <<-EOT
+      #cloud-config
+{{template "admin_ssh" $}}      bootcmd:
+        - |
+          set -eu
+          mkdir -p /etc/default /etc/ssh/sshd_config.d
+          printf '%s\n' '[Accounts]' 'deprovision_remove = false' '' '[Daemons]' 'accounts_daemon = false' > /etc/default/instance_configs.cfg
+          printf '%s\n' 'AuthorizedKeysCommand none' 'AuthorizedKeysCommandUser nobody' > /etc/ssh/sshd_config.d/99-isucon-router-lockdown.conf
+          systemctl try-restart google-guest-agent.service || true
+          systemctl daemon-reload
+          systemctl try-restart ssh.service
+      write_files:
+      - path: /etc/isucon/envcheck.json
+        permissions: '0600'
+        content: '{"service_image":"{{$.ServiceImageJSON}}","router_image":"{{$.RouterImageJSON}}","types":["c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2"]}'
+      - path: /etc/isucon/registration.json
+        permissions: '0600'
+        encoding: b64
+        content: '{{.Registration 5}}'
+      - path: /opt/isucon-registration/register.py
+        permissions: '0700'
+        encoding: gz+b64
+        content: '{{.RegistrationScript}}'
+      - path: /opt/isucon-registration/router-bootstrap.py
+        permissions: '0700'
+        encoding: gz+b64
+        content: '{{.RouterBootstrap}}'
+      - path: /etc/isucon/router.env
+        owner: root:isureal-router
+        permissions: '0640'
+        content: |
+          ROUTER_PORTAL_ENDPOINT=http://127.0.0.1:18082
+          ROUTER_TEAM_NUMBER={{.TeamID}}
+          ROUTER_STATUS_LISTEN_ADDRESS=192.168.11.10:18081
+          ROUTER_HTTP_LISTEN_ADDRESS=0.0.0.0:8080
+          ROUTER_HTTPS_LISTEN_ADDRESS=0.0.0.0:443
+          ROUTER_TLS_CERTIFICATE=/etc/isucon/haproxy/tls/server.pem
+          ROUTER_UPSTREAM_PORT=80
+{{range .ContestServers}}          ROUTER_{{if .Region}}APP{{.Number}}{{else}}DB1{{end}}_SUBNET=192.168.{{.Number}}.0/24
+          ROUTER_{{if .Region}}APP{{.Number}}{{else}}DB1{{end}}_REGION_LOCAL_IP=192.168.10.10
+          ROUTER_{{if .Region}}APP{{.Number}}{{else}}DB1{{end}}_IP=192.168.{{.Number}}.10
+{{end}}      - path: /etc/isucon/router-control.env
+        owner: root:isureal-router
+        permissions: '0640'
+        content: |
+          ROUTER_CONTROL_TEAM_NUMBER={{.TeamID}}
+          ROUTER_CONTROL_LISTEN_ADDRESS=127.0.0.1:18082
+          ROUTER_CONTROL_DEFAULT_COUNTRY=JP
+      - path: /etc/systemd/system/isucon-register.service.d/router.conf
+        permissions: '0644'
+        content: |
+          [Unit]
+          Wants=isucon-router-bootstrap.service
+          After=isucon-router-bootstrap.service
+          [Service]
+          ExecStartPre=/usr/bin/systemctl is-active isucon-router-bootstrap.service
+      - path: /etc/systemd/system/isucon-router-bootstrap.service
+        permissions: '0644'
+        content: |
+          [Unit]
+          Description=Configure ISUCON2026 Router network on every boot
+          Wants=network-online.target
+          After=network-online.target cloud-final.service
+          StartLimitIntervalSec=0
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/bin/python3 /opt/isucon-registration/router-bootstrap.py
+          ExecStart=/usr/bin/systemctl start isureal-router-control isureal-router isureal-haproxy
+          Restart=on-failure
+          RestartSec=10s
+          RemainAfterExit=yes
+          [Install]
+          WantedBy=cloud-init.target
+{{template "contest_registration_service" .}}      runcmd:
+        - |
+          set -eu
+          umask 077
+          cd /etc/isucon/haproxy/tls
+          openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj '/CN={{.AppHost}}' -keyout server.key -out server.crt
+          cat server.crt server.key > server.pem
+          chown root:isureal-router server.pem
+          chmod 0640 server.pem
+          rm server.key server.crt
+        - systemctl daemon-reload
+        - |
+          sudo sh -c 'mkdir -p /etc/isucon && printf "%s\n" "table inet isucon_data_proxy_block" "delete table inet isucon_data_proxy_block" "table inet isucon_data_proxy_block {" "  chain input {" "    type filter hook input priority filter; policy accept;" "    ip daddr 192.168.10.10 tcp dport { 8080, 443 } counter drop" "  }" "}" >/etc/isucon/data-proxy-block.nft && printf "%s\n" "[Unit]" "Description=Drop HTTP(S) to the Router data interface" "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/usr/sbin/nft -f /etc/isucon/data-proxy-block.nft" "[Install]" "WantedBy=multi-user.target" >/etc/systemd/system/isucon-data-proxy-block.service && systemctl daemon-reload && systemctl enable isucon-data-proxy-block.service && systemctl restart isucon-data-proxy-block.service && nft list table inet isucon_data_proxy_block'
+        - systemctl enable --now --no-block isucon-router-bootstrap.service
+        - systemctl enable --now --no-block isucon-register.service
+        - systemctl enable --now --no-block envcheck.service
+    EOT
+  }
+
+  depends_on = [google_project_iam_member.envcheck_viewer]
+}
+
+output "router_public_ip" {
+  value = google_compute_address.router.address
+}
+
+output "benchmark_host" {
+  value = "{{.AppHost}}"
+}
+{{define "contest_registration_service"}}      - path: /etc/systemd/system/isucon-register.service
+        permissions: '0644'
+        content: |
+          [Unit]
+          Description=Register the contest instance with the portal on every boot
+          Wants=network-online.target
+          After=network-online.target cloud-final.service
+          StartLimitIntervalSec=0
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/bin/python3 /opt/isucon-registration/register.py
+          Restart=on-failure
+          RestartSec=20s
+          RemainAfterExit=yes
+          [Install]
+          WantedBy=cloud-init.target
+{{end}}

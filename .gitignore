@@ -33,11 +33,22 @@ router/isureal-router-control
 .vagrant/
 provisioning/.state/
 provisioning/packer_cache/
+**/.packer.d/
 provisioning/output-*/
 *.box
 packer-manifest.json
-provisioning/aws/node_modules/
-provisioning/aws/.pulumi/
+var/gcp-bench/
+
+# Terraform
+**/.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
 
 # Editors and operating systems
 .DS_Store
@@ -50,10 +61,6 @@ Thumbs.db
 
 # Generated initial data (make datagen)
 webapp/sql/002-seed.sql
-
-# Trial-solving supervisor stack state
-provisioning/aws/supervisor/.pulumi/
-provisioning/aws/supervisor/Pulumi.*.yaml
 
 # Local agent workspace
 .whywaita/

@@ -93,7 +93,7 @@ func (h *Handler) BenchReceive(w http.ResponseWriter, r *http.Request) error {
 		extraArgs := []string{}
 		if router != nil && router.PublicIP.Valid {
 			targetIP = router.PublicIP.String
-			host := fmt.Sprintf("app.team%d-aws.127.0.0.1.nip.io", jobRow.TeamID)
+			host := fmt.Sprintf("app.team%d-gcp.127.0.0.1.nip.io", jobRow.TeamID)
 			if router.BenchmarkHost.Valid {
 				host = router.BenchmarkHost.String
 			}

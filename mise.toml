@@ -8,6 +8,7 @@ protoc = "35.1"
 protoc-gen-go = "1.36.11"
 protoc-gen-connect-go = "1.20.0"
 python = "3.12.13"
+terraform = "1.17.3"
 "npm:@bufbuild/protoc-gen-es" = "2.13.0"
 
 [env]

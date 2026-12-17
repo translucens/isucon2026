@@ -140,25 +140,21 @@ E2E は分類 code path を変えず、測定しやすい 0/120 ms と 100/1 Mbp
 
 ## 性能（2 vCPU に収める）
 
-Router は c6in.large（2 vCPU）で動く。チームのサーバーは合わせて 10 vCPU に収めるので、Router の vCPU は
+Router は `c4-highcpu-2`（2 vCPU）で動く。チームのサーバーは合わせて 8 vCPU（4 台 × `c4-highcpu-2`）に収めるので、Router の vCPU は
 増やさず、処理を軽くして上位チームの負荷でも律速しないようにする。
 
-2026-10-26 に、最上位帯の実装（team 7 の複製に JPEG のヘッダだけの検証を入れたもの、約 10 万点）で
-同じ seed の走行を比べた。CPU 時間は負荷の中盤の 30 秒、1 GB はその間に ens5 と data0 が送受信した量。
+2026-10-26 に、旧 AWS 環境（`c6in.large`）上の最上位帯の実装（team 7 の複製に JPEG のヘッダだけの検証を入れたもの、約 10 万点）で
+同じ seed の走行を比べた。CPU 時間は負荷の中盤の 30 秒、1 GB はその間に外部 NIC と data0 が送受信した量。
 
 | 構成 | CPU 平均 / p95 / 最大 | CPU 時間 / GB | パケット数（13 GB あたり） |
 |---|---:|---:|---:|
 | 変更前（data0 MTU 1500、割り込みの既定値） | 50% / 98% / 100% | 286 jiffies | 1,065 万 |
-| data0 MTU 9001 | 39% / 80% / 88% | ― | ― |
+| data0 MTU 9001（旧 AWS VPC 上限） | 39% / 80% / 88% | ― | ― |
 | さらに NAPI の割り込みの見送り | 33% / 59〜71% / 69〜81% | 161〜176 jiffies | 440 万 |
 
-採用した変更は次の 3 つで、遅延と帯域の意味は変えない。
+現行の GCP 構成およびルーター実装で採用している対策は次のとおりで、遅延と帯域の意味は変えない。
 
-- data0 の MTU を 9001 にする（`provisioning/aws/lib/user-data.ts`）。サーバーは VPC の既定の 9001 を
-  使うが、DHCP を使わない data0 だけが 1500 だったので、サーバー間の転送とプロキシの上流が経路 MTU の探索で
-  1500 に落ちていた。CPU は約 2 割減った。
-- ENA の受信割り込みを 2 回まで見送り、200 µs ごとの NAPI のポーリングでまとめて処理する
-  （`provisioning/ansible/roles/router/files/90-isucon-router-napi.rules`）。NET_RX の softirq が約 6 割減った。
+- data VPC と data0 の MTU をジャンボフレームの 8896 に統一する（`provisioning/gcp/locals.tf`、`portal/internal/cloudformation/templates/contest.tf.tmpl`、`portal/internal/cloudformation/files/router-bootstrap.py`、`provisioning/scripts/router_network.py`）。サーバーはデータ VPC の 8896 を使うため、Router 側の data0 も 8896 に合わせて経路 MTU の低下を防ぐ（旧 AWS 計測では 9001 で CPU が約 2 割減った）。
 - 遅延のない class の leaf を netem から pfifo にする（`router/internal/netcontrol/tc.go`）。
 
 netem と pfifo の limit はパケット（skb）の数なので、ジャンボフレームと GRO でまとめた大きな skb が増えると、
@@ -172,8 +168,8 @@ class は飽和していない。
 - （Envoy のとき）同じ地域の route の帯域制限フィルタを外す。Envoy の user 時間は 1 割ほど減ったが、全体ではばらつき
   （約 5%）の範囲だった。ベンチの HTTP はすべて同じ地域の route を通り、上限は国ごとの route に 1 Gbps ずつ
   なので、このフィルタは実際には効いていない。意味を変えないために残した（HAProxy でも同じ）。
-- XDP。c6in.large の ENA では、ネイティブの XDP を付けるにはキューを最大の半分（1 本）に減らす必要があり、
-  MTU も 3498 までになる（実機で `the Rx/Tx channel count should be at most half of the maximum allowed
+- XDP。旧 AWS（`c6in.large` / ENA）で検証した際、ネイティブの XDP を付けるにはキューを最大の半分（1 本）に減らす必要があり、
+  ジャンボフレームの MTU も使えなくなった（実機で `the Rx/Tx channel count should be at most half of the maximum allowed
   channel count`、`the current MTU (9001) is larger than the maximum allowed MTU (3498) while xdp is on`）。
   受信の 2 vCPU への分散とジャンボフレームの両方を失う。XDP は遅延も作れない（パケットを保持して後で送る
   仕組みがない）。
@@ -209,7 +205,7 @@ default class での破棄（後述）が出た。成長の上限（asia 約 1,4
   IP へ送れば、ens5 もジャンボフレームになる。NAT gateway の処理料金（最上位帯で走行 1 回に数 GB）も要らなくなる
   （計画: `docs/plan/bench-vpc-peering.md`）。
 - 同じ地域の転送（app1↔db1）を Router から外す。転送するバイトの約 65% を占めるが、same profile の 1 Gbps の
-  上限が EC2 の帯域に変わるので、問題の設定として判断が要る。
+  上限が VM の帯域に変わるので、問題の設定として判断が要る。
 
 気づいた点: プロキシからアプリへの送信は server の組に当たらないので default class（1 Gbps）を全地域で共有する。
 Envoy のときは上位帯の画像のアップロードでこの class が詰まり、パケットを落とすことがあった（HAProxy に替えた後の
@@ -261,7 +257,7 @@ HTTP の帯域は HAProxy の route に任せて default class の上限を外�
   ZIP を書き換えられなかった）は、アプリがこの形のバイト列を本体やエクスポートの項目に書けるので、ベンチは
   Router の値として扱わない。本体がこの形で始まれば、どの画像とも違うものとする。エクスポートの項目は、その要求の
   種で計算した XXH3 の形だけを受け付ける。種はアプリに届かないので、アプリは合わせられない。
-- ルーターの設定は `ROUTER_DIGEST_ADDRESS`（既定 `127.0.0.1:18010`、空で無効）。AWS では
+- ルーターの設定は `ROUTER_DIGEST_ADDRESS`（既定 `127.0.0.1:18010`、空で無効）。GCE イメージでは
   `isureal-digest.service` が `isureal-haproxy.service` と一緒に起動する。
 
 2026-10-28 に team 11（webapp-optimized v3）、seed 1 で比べた。

@@ -644,17 +644,17 @@ func (e *Env) MaintainDiscordContestantRoles(ctx context.Context, a MaintainRole
 	return nil
 }
 
-// SyncContestantInstances は EC2 タグ（IsuconTeamID / IsuconInstanceNum）で同期する。
+// SyncContestantInstances は GCE ラベル（isucon_team_id / isucon_instance_num）で同期する。
 func (e *Env) SyncContestantInstances(ctx context.Context, project string) error {
-	if e.AWS == nil {
-		slog.Info("sync_contestant_instances (skipped: no aws)")
+	if e.GCP == nil {
+		slog.Info("sync_contestant_instances (skipped: no gcp)")
 		return nil
 	}
-	instances, err := e.AWS.ListContestantInstances(ctx, project)
+	instances, err := e.GCP.ListContestantInstances(ctx, project)
 	if err != nil {
 		return err
 	}
-	return e.SyncEC2Instances(ctx, instances)
+	return e.SyncGCEInstances(ctx, instances)
 }
 
 // ExecuteOnContestantInstance は 1 台への SSH コマンド実行と結果記録。

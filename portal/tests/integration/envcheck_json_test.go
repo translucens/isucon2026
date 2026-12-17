@@ -22,7 +22,7 @@ func TestEnvCheckJSONResult(t *testing.T) {
 		payload := map[string]any{
 			"token": checkerTokenParam(t, p, teamID), "name": "test-ssh",
 			"passed": passed, "ip_address": "203.0.113.42",
-			"message": "環境チェック", "admin_message": "AWS details", "raw_data": `{"Instances":[]}`,
+			"message": "環境チェック", "admin_message": "GCP details", "raw_data": `{"Instances":[]}`,
 		}
 		body, err := json.Marshal(payload)
 		if err != nil {

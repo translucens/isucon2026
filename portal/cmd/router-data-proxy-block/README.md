@@ -1,7 +1,7 @@
 # Router data 側 HTTP(S) ブロックの一括適用
 
-PR #367 より前のテンプレートで作られた CloudFormation 環境の Router に、`192.168.10.10` 宛ての 8080/443 を落とす nftables ルールを入れます。
-ファイルの作成と unit の起動には、CloudFormation の Router UserData と同じコマンド（`main.go` の `blockCommand`）をそのまま使います。
+旧テンプレートで作られた参加者環境の Router に、`192.168.10.10` 宛ての 8080/443 を落とす nftables ルールを入れます。
+ファイルの作成と unit の起動には、`portal/internal/cloudformation/templates/contest.tf.tmpl` の Router UserData と同じコマンド（`main.go` の `blockCommand`）をそのまま使います。
 
 ## 手順
 
@@ -9,7 +9,7 @@ portal ディレクトリで実行します。
 
 ```sh
 # 1. 本番 DB から対象を取り出す
-./cmd/router-data-proxy-block/list-targets.sh > targets.tsv
+./cmd/router-data-proxy-block/list-targets.sh <GCP_PROJECT> > targets.tsv
 
 # 2. 変更せずに各 Router の状態を確認する
 go run ./cmd/router-data-proxy-block -targets targets.tsv
@@ -21,23 +21,23 @@ go run ./cmd/router-data-proxy-block -targets targets.tsv -teams 123 -apply
 go run ./cmd/router-data-proxy-block -targets targets.tsv -apply
 ```
 
-`list-targets.sh` は `portal-production` の portal サービスから DB の接続先、認証情報、ネットワーク、ロググループを読み取ります。
-使い捨ての Fargate タスクで `targets.sql` を読み取り専用トランザクションとして 1 回実行し、終了後に task definition を deregister します。
-CloudWatch Logs に `targets-complete` の行がなければ失敗として扱います。
+`list-targets.sh` は `portal-production-migrate` Cloud Run Job から DB の接続先、認証情報、ネットワーク設定を読み取ります。
+使い捨ての Cloud Run Job で `targets.sql` を読み取り専用トランザクションとして 1 回実行し、終了後に一時 Job を削除します（`ISUXPORTAL_DATABASE_URL` が設定されている場合は直接 `psql` で実行します）。
+Cloud Logging に `targets-complete` の行がなければ失敗として扱います。
 
 asia サーバーの公開 IP が分かっていれば、DB を使わずに `-jump` で指定できます。
 `ssh -o ProxyJump=isuadmin@<IP> isuadmin@192.168.10.10` と同じ経路で入ります。
 この場合は portal に登録された Router のインスタンス ID と照合できないので、つながったインスタンスの ID を結果に出すだけです。
 
 ```sh
-go run ./cmd/router-data-proxy-block -jump 13.115.15.90
-go run ./cmd/router-data-proxy-block -jump 13.115.15.90 -apply
+go run ./cmd/router-data-proxy-block -jump 203.0.113.1
+go run ./cmd/router-data-proxy-block -jump 203.0.113.1 -apply
 ```
 
 ## 接続
 
 asia サーバー（number 1）の公開 IP に `isuadmin` で SSH し、ProxyJump で Router の `192.168.10.10` に入ります。
-鍵は Secrets Manager の `portal-production/admin-ssh-key` から一時ディレクトリに書き出し、終了時に消します（`-key` でファイルも指定できます）。
+鍵は Google Secret Manager の `portal-production-admin-ssh-key` から一時ディレクトリに書き出し、終了時に消します（`-key` でファイルも指定できます）。
 asia サーバーは参加者が操作できるので、ssh-agent は使わず、エージェント転送もしません。
 ホスト鍵は初回に記録し、`-state` ディレクトリの `known_hosts` にインスタンス ID ごとの別名で保存します。
 

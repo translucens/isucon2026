@@ -123,7 +123,7 @@ func (h *Handler) RegistrationSessionShow(w http.ResponseWriter, r *http.Request
 		res.DiscordServerId = h.cfg.Discord.ServerID
 	}
 	res.EnvCheckStatus = pbresources.EnvCheckStatus_PREPARING
-	if team != nil && h.cfg.TestAMIID != "" {
+	if team != nil && h.cfg.TestImage != "" {
 		status, err := model.EnvCheckStatus(ctx, h.db, team.ID)
 		if err != nil {
 			return err
@@ -475,7 +475,7 @@ func (h *Handler) RegistrationEnvCheck(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 
-	if h.cfg.TestAMIID == "" {
+	if h.cfg.TestImage == "" {
 		renderPB(w, http.StatusOK, &pbregistration.GetEnvCheckInformationResponse{Status: pbresources.EnvCheckStatus_PREPARING})
 		return nil
 	}
@@ -529,14 +529,14 @@ func (h *Handler) RegistrationAvatarURL(w http.ResponseWriter, r *http.Request) 
 	keyStr := base64.RawURLEncoding.EncodeToString(key)
 	objectKey := h.cfg.AvatarBasePath + keyStr
 
-	if h.aws == nil || h.cfg.AvatarBucketName == "" {
+	if h.gcp == nil || h.cfg.AvatarBucketName == "" {
 		return errNotFound("avatar storage is not configured")
 	}
-	uploadURL, err := h.aws.PresignAvatarUpload(r.Context(), h.cfg.AvatarBucketName, objectKey)
+	uploadURL, err := h.gcp.PresignAvatarUpload(r.Context(), h.cfg.AvatarBucketName, objectKey)
 	if err != nil {
 		return err
 	}
-	downloadURL := fmt.Sprintf("https://%s.s3.%s.amazonaws.com/%s", h.cfg.AvatarBucketName, h.cfg.AWSRegion, objectKey)
+	downloadURL := fmt.Sprintf("https://storage.googleapis.com/%s/%s", h.cfg.AvatarBucketName, objectKey)
 	renderPB(w, http.StatusOK, &pbcommon.GetAvatarUrlResponse{
 		UploadPresigned: uploadURL,
 		Url:             downloadURL,

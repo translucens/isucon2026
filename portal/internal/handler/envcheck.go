@@ -43,28 +43,31 @@ func (h *Handler) EnvCheckInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var amiIDs []string
+	var images []string
 	switch r.URL.Query().Get("name") {
 	case "test-boot", "test-ssh":
-		if h.cfg.TestAMIID != "" {
-			amiIDs = []string{h.cfg.TestAMIID}
+		if h.cfg.TestImage != "" {
+			images = []string{h.cfg.TestImage}
 		} else {
-			amiIDs = []string{}
+			images = []string{}
 		}
 	case "contest":
-		amiIDs = []string{h.cfg.ContestAMIID}
+		images = []string{h.cfg.ContestImage}
 	default:
 		renderPlain(w, http.StatusBadRequest, "unknown name param")
 		return
 	}
 	first := ""
-	if len(amiIDs) > 0 {
-		first = amiIDs[0]
+	if len(images) > 0 {
+		first = images[0]
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{
+		"image":   first,
+		"images":  images,
+		"zone":    team.AvailabilityZone.String,
 		"ami_id":  first,
-		"ami_ids": amiIDs,
+		"ami_ids": images,
 		"az_id":   team.AvailabilityZone.String,
 	})
 }

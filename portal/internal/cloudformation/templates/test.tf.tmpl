@@ -1,0 +1,137 @@
+# GCP Terraform for ISUCON2026 Environment Checks
+
+terraform {
+  required_version = ">= 1.5"
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 6.0"
+    }
+  }
+}
+
+variable "project_id" {
+  description = "GCP project ID for ISUCON2026 environment checks"
+  type        = string
+}
+
+provider "google" {
+  project = var.project_id
+  region  = "{{.Region}}"
+  zone    = "{{.Zone}}"
+}
+{{- if $.ImageFamily}}
+
+data "google_compute_image" "envcheck" {
+  project = "{{$.ImageFamily.Project}}"
+  family  = "{{$.ImageFamily.Family}}"
+}
+{{- end}}
+
+resource "google_project_service" "compute" {
+  service            = "compute.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_project_service" "iam" {
+  service            = "iam.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_service_account" "envcheck" {
+  account_id   = "isucon2026-envcheck-{{.TeamID}}"
+  display_name = "ISUCON2026 Environment Check"
+  depends_on   = [google_project_service.iam]
+}
+
+resource "google_project_iam_member" "envcheck_viewer" {
+  project = var.project_id
+  role    = "roles/compute.viewer"
+  member  = "serviceAccount:${google_service_account.envcheck.email}"
+}
+
+resource "google_compute_network" "envcheck" {
+  name                    = "isucon2026-envcheck"
+  auto_create_subnetworks = false
+  depends_on              = [google_project_service.compute]
+}
+
+resource "google_compute_subnetwork" "envcheck" {
+  name          = "isucon2026-envcheck"
+  ip_cidr_range = "192.168.0.0/24"
+  region        = "{{.Region}}"
+  network       = google_compute_network.envcheck.id
+}
+
+resource "google_compute_firewall" "envcheck_ssh" {
+  name          = "isucon2026-envcheck-ssh"
+  network       = google_compute_network.envcheck.id
+  direction     = "INGRESS"
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["isucon2026-envcheck"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
+  }
+}
+{{range .EnvCheckInstances}}
+resource "google_compute_address" "{{.ResourceID}}" {
+  name       = "isucon2026-envcheck-{{.Number}}"
+  region     = "{{$.Region}}"
+  depends_on = [google_project_service.compute]
+}
+
+resource "google_compute_instance" "{{.ResourceID}}" {
+  name         = "isucon2026-envcheck-{{.Number}}"
+  machine_type = "{{.MachineType}}"
+  zone         = "{{$.Zone}}"
+  tags         = ["isucon2026-envcheck"]
+
+  labels = {
+    project             = "isucon2026"
+    isucon_team_id      = "{{$.TeamID}}"
+    isucon_instance_num = "{{.Number}}"
+  }
+
+  boot_disk {
+    initialize_params {
+      image = {{$.EnvCheckImageHCL}}
+      size  = 10
+      type  = "hyperdisk-balanced"
+    }
+  }
+
+  network_interface {
+    subnetwork = google_compute_subnetwork.envcheck.id
+    access_config {
+      nat_ip = google_compute_address.{{.ResourceID}}.address
+    }
+  }
+
+  service_account {
+    email  = google_service_account.envcheck.email
+    scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+  }
+
+  metadata = {
+    user-data = <<-EOT
+      #cloud-config
+{{template "admin_ssh" $}}      write_files:
+      - path: /opt/isucon-env-checker/portal_credentials.json
+        owner: root:root
+        permissions: '0644'
+        encoding: b64
+        content: '{{$.PortalCredentials}}'
+      runcmd:
+{{template "ssh_public_keys" $}}    EOT
+  }
+
+  depends_on = [google_project_iam_member.envcheck_viewer]
+}
+
+output "{{.ResourceID}}_public_ip" {
+  description = "Public IPv4 address for isucon2026-envcheck-{{.Number}}"
+  value       = google_compute_address.{{.ResourceID}}.address
+}
+{{end}}

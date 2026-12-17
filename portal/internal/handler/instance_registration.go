@@ -14,7 +14,7 @@ import (
 	"github.com/isucon/isucon2026/portal/internal/model"
 )
 
-var ec2InstanceID = regexp.MustCompile(`^i-([0-9a-f]{8}|[0-9a-f]{17})$`)
+var gceInstanceID = regexp.MustCompile(`^[0-9]{1,20}$`)
 
 type instanceRegistration struct {
 	Token      string `json:"token"`
@@ -44,7 +44,7 @@ func (h *Handler) InstanceRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	private, privateErr := netip.ParseAddr(input.PrivateIP)
 	public, publicErr := netip.ParseAddr(input.PublicIP)
-	if input.Number < 1 || input.Number > 5 || !ec2InstanceID.MatchString(input.InstanceID) || privateErr != nil || publicErr != nil || !private.Is4() || !public.Is4() || !private.IsPrivate() || !public.IsGlobalUnicast() || public.IsPrivate() {
+	if input.Number < 1 || input.Number > 5 || !gceInstanceID.MatchString(input.InstanceID) || privateErr != nil || publicErr != nil || !private.Is4() || !public.Is4() || !private.IsPrivate() || !public.IsGlobalUnicast() || public.IsPrivate() {
 		renderPlain(w, 400, "invalid instance metadata")
 		return
 	}

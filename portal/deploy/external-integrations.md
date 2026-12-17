@@ -1,31 +1,34 @@
 # 外部連携と秘密値
 
-公開前に、対象環境用の OAuth App と Discord Application を用意してください。
+公開前に、対象環境用の GitHub OAuth App と Discord Application を用意してください。
 初期状態は `ISUXPORTAL_ADMIN_ONLY=1` で、確定していない競技時刻は設定しません。
-平文の認証情報をリポジトリや Pulumi 変数に保存しないでください。
+平文の認証情報をリポジトリ、Terraform 変数 (`.tfvars`)、または GCS の `infra.json` に保存しないでください。
 
-## Secrets Manager への登録
+## Google Secret Manager への登録
 
-Pulumi は `<name>/application` と `<name>/admin-ssh-key` の入れ物だけを作ります。
-`application` は環境変数名をキーとする JSON、`admin-ssh-key` は portal / worker 用 SSH 秘密鍵の PEM 本文です。
-次の例ではファイルをアクセス制限された作業場所に用意し、登録後に削除してください。
+Terraform は `var.secret_keys` に列挙された各キーに対応するシークレット（`<name>-<lowercase-hyphenated-key>`）と `<name>-admin-ssh-key` の入れ物だけを作成します。
+DB パスワード (`<name>-db-password`) のみ Terraform がランダム生成して Secret Manager へ格納します。
+アプリケーション秘密値と Admin SSH 秘密鍵は、アクセス制限された作業ディレクトリから `gcloud secrets versions add` で登録し、登録後にローカルファイルを削除してください。
 
 ```sh
 umask 077
-# application.json に必要な JSON キーと実際の値を作成
-aws secretsmanager put-secret-value \
-  --secret-id portal-develop/application \
-  --secret-string file:///secure/path/application.json
-aws secretsmanager put-secret-value \
-  --secret-id portal-develop/admin-ssh-key \
-  --secret-string file:///secure/path/isucon_admin.key
+PROJECT_ID="<gcp-project-id>"
+ENV_NAME="portal-develop"
+
+# 例: ランダム秘密値の登録（Terraform output application_secret_ids で ID を確認可能）
+openssl rand -base64 32 | tr -d '\n' \
+  | gcloud secrets versions add "${ENV_NAME}-isuxportal-session-secret" --project="$PROJECT_ID" --data-file=-
+
+# 例: Admin SSH 秘密鍵（PEM 本文）の登録
+gcloud secrets versions add "${ENV_NAME}-admin-ssh-key" \
+  --project="$PROJECT_ID" \
+  --data-file=/secure/path/isucon_admin.key
 ```
 
-`application` に必要な既定のキーは以下です。
-Pulumi の `secretKeys` に含まれるキーが JSON に存在しないと、ECS はタスクを起動できません。
-OAuth が未設定の検証環境ではその client secret を空文字にできますが、認証は利用できません。
+既定の `secret_keys` に含まれる必須・標準キーは次の通りです。
+`secret_keys` に含まれるシークレットにバージョンが存在しない場合、Cloud Run リビジョン起動および GCE COS サービス起動は失敗します。
 
-| キー | 内容 |
+| 環境変数キー | 内容 |
 |---|---|
 | `ISUXPORTAL_SESSION_SECRET` | セッション署名用の十分に長いランダム値 |
 | `ISUXPORTAL_BYPASS_SECRET` | 32 バイト以上のランダム値を base64 化 |
@@ -35,37 +38,57 @@ OAuth が未設定の検証環境ではその client secret を空文字にで�
 | `ISUXPORTAL_GITHUB_CLIENT_SECRET` | GitHub OAuth App の secret |
 | `ISUXPORTAL_DISCORD_CLIENT_SECRET` | Discord OAuth2 の secret |
 
-`openssl rand -base64 32` 等で環境ごとに別のランダム値を生成してください。
-利用する場合は `ISUXPORTAL_DISCORD_BOT_TOKEN`、`ISUXPORTAL_SLACK_WEBHOOK_URL`、`ISUXPORTAL_VAPID_PRIVATE_KEY` も JSON と `secretKeys` の両方へ追加します。
-VAPID private key の値は PEM を JSON 文字列化した値で、外側の secret JSON 内ではさらに文字列としてエスケープします。
-例として Python の `json.dumps({"ISUXPORTAL_VAPID_PRIVATE_KEY": json.dumps(pem)})` が対応する形式です。
+必要に応じて次も `secret_keys` に追加し、Secret Manager に値を登録します。
 
-SSH 秘密鍵は worker だけに注入され、entrypoint が書き込み用 volume に mode 0600 で保存して環境変数から除去します。
-対応公開鍵を競技 AMI の `isuadmin` に設定し、選手環境の TCP 22 に Pulumi output `natPublicIps` から接続できるようにしてください。
-worker は外部接続に NAT を使います。
-選手環境が private IP のみの場合は VPC peering 等の経路と Security Group を別途用意します。
+- `ISUXPORTAL_DISCORD_BOT_TOKEN`（`worker`、および `enable_bot = true` 時の `bot` のみに IAM 付与・注入）
+- `ISUXPORTAL_DISCORD_CHANNEL_ID`（開発環境で通知チャンネル ID を秘密管理する場合）
+- `ISUXPORTAL_DISCORD_INVITE_URL`（Discord 招待 URL は必ず Secret Manager 経由）
+- `ISUXPORTAL_SLACK_WEBHOOK_URL`
+- `ISUXPORTAL_VAPID_PRIVATE_KEY`（PEM を JSON 文字列化した値）
 
-## Pulumi environment の設定
+### 秘密値の最小権限分離
 
-非秘密値は Pulumi の stack 設定 の `environment` map に指定します。
+- **`migrate`**: `PGPASSWORD` のみ参照可能。アプリケーション秘密値・Bot トークン・Admin SSH 鍵へは一切アクセス不可。
+- **`portal`**: `PGPASSWORD`、Bot トークン以外のアプリケーション秘密値、および Admin SSH 鍵（選手用 Terraform テンプレートへ埋め込む公開鍵の導出用）を参照可能。
+- **`worker`**: `PGPASSWORD`、全アプリケーション秘密値（`ISUXPORTAL_DISCORD_BOT_TOKEN` を含む）、および Admin SSH 鍵（選手 VM への `isuadmin` SSH 用）を参照可能。
+- **`notifyloop`**: `PGPASSWORD` と Bot トークン以外のアプリケーション秘密値のみ。Admin SSH 鍵は不可。
+- **`bot`**: `PGPASSWORD` とアプリケーション秘密値（`ISUXPORTAL_DISCORD_BOT_TOKEN` は `enable_bot = true` の場合のみ）。Admin SSH 鍵は不可。
+- **`github-deploy` (WIF)**: Secret Manager への読み取り権限を持たない。
+
+`docker-entrypoint.sh` は `ISUXPORTAL_ADMIN_SSH_PRIVATE_KEY` を `/tmp/isucon_admin.key`（mode `0600`）へ書き出した直後に環境変数から `unset` します。
+選手 VM の TCP 22 には Terraform output `nat_public_ips`（Cloud NAT の固定外部 IP）から接続できるよう許可してください。
+開発環境と本番環境で Admin SSH 秘密鍵を共有しないでください。
+
+## Terraform `environment` の設定（非秘密値）
+
+非秘密の設定値は `.tfvars` の `environment` map に指定します。
+Terraform のバリデーションにより、`SECRET` / `PASSWORD` / `TOKEN` / `PRIVATE_KEY` / `DATABASE_URL` / `WEBHOOK_URL` を含むキーおよび `ISUXPORTAL_DISCORD_INVITE_URL` は `environment` への設定が拒否されます。
 
 | 連携 | 設定キーと確認対象 |
 |---|---|
-| GitHub | `ISUXPORTAL_GITHUB_CLIENT_ID`。callback は `https://<domain>/auth/github/callback`。ログイン、ログアウト、再ログインを確認 |
+| GitHub | `ISUXPORTAL_GITHUB_CLIENT_ID`。callback は `https://<domain>/auth/github/callback`。ログイン・再ログインを確認 |
 | Discord OAuth | `ISUXPORTAL_DISCORD_CLIENT_ID`。redirect は `https://<domain>/auth/discord/callback`。紐付けと差し替えを確認 |
-| Discord OAuth callback compatibility | Set `ISUXPORTAL_DISCORD_CALLBACK_PATH` to `/auth/discord/complete/` in the Pulumi stack `environment` to retain the Django callback URL. The default is `/auth/discord/callback`; both routes remain available. The trailing slash on the Django path is required. |
-| Discord bot | `ISUXPORTAL_DISCORD_SERVER_ID`、`ISUXPORTAL_DISCORD_CHANNEL_ID`、`ISUXPORTAL_DISCORD_CONTESTANT_ROLE_ID`、`ISUXPORTAL_DISCORD_ADMIN_ROLE_ID`、`ISUXPORTAL_DISCORD_SUPPORT_COMM_CHANNEL_ROLES`。intents、ロール順位、チャンネル権限を実接続で確認 |
-| 選手 EC2 | `ISUXPORTAL_TEST_AMI_ID`、`ISUXPORTAL_QUALIFY_AMI_ID`、`ISUXPORTAL_CLOUDFORMATION_STAGING`。AMI の公開範囲、選手側 IAM、EC2 クォータ、作成と削除を確認 |
-| Web Push | `ISUXPORTAL_VAPID_SUBJECT`。HTTPS で購読と配信を確認。再デプロイで鍵を変更しない |
-| Sentry | `SENTRY_DSN`。SPA とバックエンドからのイベント受信を確認 |
+| Discord OAuth callback 互換 | Django 時代の callback URL を維持する場合は `ISUXPORTAL_DISCORD_CALLBACK_PATH = "/auth/discord/complete/"`（末尾スラッシュ必須）を指定 |
+| Discord bot | `ISUXPORTAL_DISCORD_SERVER_ID`、`ISUXPORTAL_DISCORD_CHANNEL_ID`、`ISUXPORTAL_DISCORD_CONTESTANT_ROLE_ID`、`ISUXPORTAL_DISCORD_ADMIN_ROLE_ID`、`ISUXPORTAL_DISCORD_SUPPORT_COMM_CHANNEL_ROLES` |
+| 選手 GCE イメージ | `ISUXPORTAL_TEST_IMAGE`、`ISUXPORTAL_CONTEST_IMAGE`、`ISUXPORTAL_ROUTER_IMAGE`、`ISUXPORTAL_CLOUDFORMATION_STAGING` |
+| Web Push | `ISUXPORTAL_VAPID_SUBJECT`。HTTPS で購読・配信を確認 |
+| Sentry | `SENTRY_DSN` |
 | 公開文書 | `ISUXPORTAL_TERMS_URL`、`ISUXPORTAL_RULES_URL`、`ISUXPORTAL_DOCS_URL` |
-| 参加上限 | `ISUXPORTAL_MAX_TEAMS`。既定 1000 |
+| 参加上限 | `ISUXPORTAL_MAX_TEAMS`（既定 `1000`） |
 
-AWS 認証は ECS task role を使います。
-portal にはアバター prefix の `s3:PutObject`、worker には `ec2:DescribeInstances` を付与しています。
-選手が実行する CloudFormation の IAM 権限は別途用意します。
-S3 の bucket、CORS、公開 GET policy は Pulumi が管理します。
-ブラウザの署名付き PUT と画像表示を実接続で確認してください。
+### Terraform が自動設定する GCP 環境変数
+
+次の環境変数は Terraform (`locals.tf`) がリソース出力から自動設定します。
+
+- `GCP_PROJECT`
+- `GCP_REGION`
+- `ISUXPORTAL_AVAILABILITY_ZONES`（例: `asia-northeast1-a,asia-northeast1-b,asia-northeast1-c`）
+- `ISUXPORTAL_AVATAR_BUCKET` / `ISUXPORTAL_AVATAR_GCS_BUCKET`
+- `ISUXPORTAL_AVATAR_BASE_PATH`（`avatars/`）
+- `ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT`（`portal` サービスアカウント。自身への `roles/iam.serviceAccountTokenCreator` により Cloud Run 上で GCS V4 署名付き PUT URL を発行）
+- `ISUXPORTAL_DATABASE_URL` / `PGHOST` / `PGPORT` / `PGUSER`
+- `REDIS_URL`
+- `PORTAL_LISTEN` / `PORTAL_NOTIFYLOOP_TARGET` / `DEFAULT_URL_HOST` / `MONITOR_ENV`
 
 競技時刻は RFC3339 で次の 7 キーに設定します。
 
@@ -77,13 +100,4 @@ S3 の bucket、CORS、公開 GET policy は Pulumi が管理します。
 - `ISUXPORTAL_TIMING_CONTEST_FREEZE`
 - `ISUXPORTAL_TIMING_CONTEST_END`
 
-ドメイン変更時は、OAuth callback、Discord redirect、S3 CORS、Cookie、DNS、証明書を合わせて変更してください。
-公開前の移行と負荷試験は [deploy README](README.md) にまとめています。
-
-Bot トークン `ISUXPORTAL_DISCORD_BOT_TOKEN` は worker と、有効化した場合の bot タスクだけに注入します。所属確認は worker の REST API 呼び出しで実行でき、常駐 bot の起動は不要です。参加者ロール同期を使う場合は `ISUXPORTAL_DISCORD_CONTESTANT_ROLE_ID` に対象環境のロール ID を指定します。現在の同期対象は参加者ロールのみで、現地参加ロールは管理しません。
-
-The portal also receives the environment-specific admin SSH key to derive the
-public key embedded in CloudFormation. The worker uses the same secret for SSH
-as `isuadmin`. Dev and production use their own `sshSecretArn` from Pulumi; never
-copy a private key between environments. The participant template contains only
-the public key and provisions the account through cloud-init.
+ドメイン変更時は OAuth callback、Discord redirect、GCS CORS（`avatars` バケット）、Cookie、DNS、SSL 証明書を合わせて更新してください。

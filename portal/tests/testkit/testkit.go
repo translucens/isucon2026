@@ -118,10 +118,11 @@ func Config(t *testing.T) *config.Config {
 		BypassTokenSecret:     mustBase64(t, "5AQQyz/7oFnJYrxnq/HiLKYmh7QrdIrpCDpKlfvkYAg="), //gitleaks:allow isucon14 由来のダミー値
 		CheckerSecret:         mustBase64(t, "2RHAlLoifERG1EEc/5dwyzcZGitfUn1k9YkHTwk7HiRO"), //gitleaks:allow isucon14 由来のダミー値
 		SessionSecret:         "testkit-session-secret",
-		AvailabilityZones:     []string{"apne1-az1", "apne1-az2", "apne1-az4"},
-		TestAMIID:             "ami-test",
-		ContestAMIID:          "ami-y",
-		AWSRegion:             "ap-northeast-1",
+		AvailabilityZones:     []string{"asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"},
+		TestImage:             "projects/isucon2026-test/global/images/isucon2026-envcheck",
+		ContestImage:          "projects/isucon2026-test/global/images/isucon2026-problem-server",
+		RouterImage:           "projects/isucon2026-test/global/images/isucon2026-router",
+		GCPRegion:             "asia-northeast1",
 		VAPIDSubject:          "isucon10@googlegroups.com",
 		TestMode:              true,
 	}
@@ -191,7 +192,7 @@ func (p *Portal) CreateTeam(t *testing.T, name string) (int64, int64) {
 	var teamID int64
 	if err := p.DB.QueryRowContext(ctx, `
 		INSERT INTO teams (name, email_address, invite_token, is_hidden, final_participation, student, availability_zone, created_at, updated_at)
-		VALUES ($1, $2, $3, false, true, false, 'apne1-az1', now(), now()) RETURNING id`,
+		VALUES ($1, $2, $3, false, true, false, 'asia-northeast1-a', now(), now()) RETURNING id`,
 		name, name+"@test.invalid", model.NewInviteToken()).Scan(&teamID); err != nil {
 		t.Fatal(err)
 	}

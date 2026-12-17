@@ -23,11 +23,10 @@ with patch.dict(
 
 
 class RouterBootstrapTest(unittest.TestCase):
-    def test_boot_and_reboot_preserve_public_eni_and_restore_data_routes(self):
+    def test_boot_and_reboot_preserve_public_nic_and_restore_data_routes(self):
         metadata = {
-            "network/interfaces/macs/": "aa:aa:aa:aa:aa:aa/\nbb:bb:bb:bb:bb:bb/",
-            "network/interfaces/macs/aa:aa:aa:aa:aa:aa/device-number": "0",
-            "network/interfaces/macs/bb:bb:bb:bb:bb:bb/device-number": "1",
+            "instance/network-interfaces/0/mac": "aa:aa:aa:aa:aa:aa",
+            "instance/network-interfaces/1/mac": "bb:bb:bb:bb:bb:bb",
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -42,8 +41,8 @@ class RouterBootstrapTest(unittest.TestCase):
                         "network": {
                             "version": 2,
                             "ethernets": {
-                                "ens5": public,
-                                "ens6": {
+                                "ens4": public,
+                                "ens5": {
                                     "match": {"macaddress": "bb:bb:bb:bb:bb:bb"},
                                     "dhcp4": True,
                                 },
@@ -68,12 +67,12 @@ class RouterBootstrapTest(unittest.TestCase):
                 bootstrap.configure(metadata.__getitem__)
                 bootstrap.configure(metadata.__getitem__)
             actual = json.loads(generated.read_text())["network"]["ethernets"]
-            self.assertEqual(actual, {"ens5": public})
+            self.assertEqual(actual, {"ens4": public})
             data = json.loads(path("/etc/netplan/90-isucon.yaml").read_text())[
                 "network"
             ]["ethernets"]["data0"]
             self.assertEqual(data["addresses"], ["192.168.10.10/24"])
-            self.assertEqual(data["mtu"], 9001)
+            self.assertEqual(data["mtu"], 8896)
             self.assertFalse(data["dhcp4"])
             self.assertEqual(len(data["routes"]), 4)
             self.assertEqual(run.call_count, 4)
@@ -81,6 +80,6 @@ class RouterBootstrapTest(unittest.TestCase):
                 path("/etc/netplan/90-isucon.yaml").stat().st_mode & 0o777, 0o600
             )
 
-    def test_missing_data_eni_fails_for_systemd_retry(self):
-        with self.assertRaises(StopIteration):
+    def test_missing_data_nic_fails_for_systemd_retry(self):
+        with self.assertRaises(RuntimeError):
             bootstrap.configure(lambda _: "")

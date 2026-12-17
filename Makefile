@@ -1,4 +1,4 @@
-.PHONY: tools fmt vet build test frontend-install frontend-lint frontend-typecheck frontend-test frontend-e2e proto-lint proto-generate proto-build portal-fmt portal-vet portal-test portal-build portal-check router-fmt router-vet router-test router-build router-haproxy-check router-check ami aws-infra-install aws-infra-check aws-infra-preview aws-infra-up aws-infra-destroy aws-benchmark datagen datagen-test datagen-load check
+.PHONY: tools fmt vet build test frontend-install frontend-lint frontend-typecheck frontend-test frontend-e2e proto-lint proto-generate proto-build portal-fmt portal-vet portal-test portal-build portal-check router-fmt router-vet router-test router-build router-haproxy-check router-check image gcp-infra-init gcp-infra-check gcp-infra-plan gcp-infra-apply gcp-infra-destroy gcp-benchmark datagen datagen-test datagen-load check
 
 tools:
 	mise install
@@ -87,7 +87,7 @@ router-build:
 	go -C router build -trimpath -o /tmp/isureal-router-control ./cmd/router-control
 
 # 生成した HAProxy の設定を、コンテナと同じ版の HAProxy で検証する。既定の環境変数（HTTP だけ）と、
-# AWS と同じ HTTPS あり（使い捨ての自己署名の PEM、上流は 80）の 2 通り
+# 本番と同じ HTTPS あり（使い捨ての自己署名の PEM、上流は 80）の 2 通り
 router-haproxy-check:
 	dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; chmod 755 "$$dir"; \
 	ROUTER_HAPROXY_DIR="$$dir" go -C router run ./cmd/router haproxy-config && \
@@ -102,78 +102,89 @@ router-haproxy-check:
 
 router-check: router-vet router-test router-build router-haproxy-check
 
-AWS_SDK_ENV = AWS_CONFIG_FILE=$(CURDIR)/provisioning/aws-sdk.config AWS_PROFILE=default AWS_SDK_LOAD_CONFIG=1
+TF_CONTEST_DIR = provisioning/gcp
+TF_RUNNER_DIR = provisioning/gcp/bench-runner
+TF_SUPERVISOR_DIR = provisioning/gcp/supervisor
+TF_SUPERVISOR_PROD_DIR = provisioning/gcp/supervisor/production
+TF_PORTAL_DIR = portal/deploy/terraform
+TF_CHECK_DIRS = $(TF_PORTAL_DIR) $(TF_CONTEST_DIR) $(TF_RUNNER_DIR) $(TF_SUPERVISOR_DIR) $(TF_SUPERVISOR_PROD_DIR)
+TF_VAR_FILE = $(if $(TFVARS),-var-file="$(if $(wildcard $(TFVARS)),$(abspath $(TFVARS)),$(TFVARS))")
+TF_PROJECT_VAR = $(if $(GCP_PROJECT),-var="project_id=$(GCP_PROJECT)")
 
-ami:
+image:
 	cd provisioning/ansible && ansible-playbook prepare.yml
 	packer init provisioning/packer
-	$(AWS_SDK_ENV) packer build $(if $(ROLE),-only=amazon-ebs.$(ROLE)) provisioning/packer
+	packer build $(if $(ROLE),-only=googlecompute.$(ROLE)) $(if $(GCP_PROJECT),-var project_id=$(GCP_PROJECT)) provisioning/packer
 
-aws-infra-install:
-	npm --prefix provisioning/aws ci
+gcp-infra-init:
+	terraform -chdir=$(TF_CONTEST_DIR) init
 
-aws-infra-check:
-	npm --prefix provisioning/aws run format:check
-	npm --prefix provisioning/aws run lint
-	npm --prefix provisioning/aws run typecheck
+gcp-infra-check:
+	terraform fmt -check -recursive $(TF_CONTEST_DIR) $(TF_PORTAL_DIR)
+	set -eu; for dir in $(TF_CHECK_DIRS); do \
+		terraform -chdir="$$dir" init -backend=false >/dev/null; \
+		terraform -chdir="$$dir" validate; \
+		terraform -chdir="$$dir" test; \
+	done
 
-aws-infra-preview:
-	cd provisioning/aws && $(AWS_SDK_ENV) pulumi preview --stack "$(or $(STACK),dev)"
+gcp-infra-plan:
+	terraform -chdir=$(TF_CONTEST_DIR) plan $(TF_VAR_FILE) $(TF_PROJECT_VAR)
 
-aws-infra-up:
-	cd provisioning/aws && $(AWS_SDK_ENV) pulumi up --stack "$(or $(STACK),dev)"
+gcp-infra-apply:
+	terraform -chdir=$(TF_CONTEST_DIR) apply $(TF_VAR_FILE) $(TF_PROJECT_VAR)
 
-aws-infra-destroy:
-	cd provisioning/aws && $(AWS_SDK_ENV) pulumi destroy --stack "$(or $(STACK),dev)"
+gcp-infra-destroy:
+	terraform -chdir=$(TF_CONTEST_DIR) destroy $(TF_VAR_FILE) $(TF_PROJECT_VAR)
 
 # TEAM でチームを選ぶ（1 始まり）
-aws-benchmark:
+gcp-benchmark:
 	go -C bench run . \
-		-target "http://$$(cd provisioning/aws && pulumi stack output teamOutputs --stack "$(or $(STACK),dev)" --json | jq -r '.[$(or $(TEAM),1) - 1].routerPublicAddress'):8080" \
-		-host "$$(cd provisioning/aws && pulumi stack output teamOutputs --stack "$(or $(STACK),dev)" --json | jq -r '.[$(or $(TEAM),1) - 1].appHostname')" \
+		-target "http://$$(terraform -chdir=$(TF_CONTEST_DIR) output -json team_outputs | jq -r '.[$(or $(TEAM),1) - 1].router_public_address'):8080" \
+		-host "$$(terraform -chdir=$(TF_CONTEST_DIR) output -json team_outputs | jq -r '.[$(or $(TEAM),1) - 1].app_hostname')" \
 		-scale large \
 		$(BENCH_ARGS)
 
-# ベンチを Fargate（本番の Supervisor と同じ 4 vCPU / 8 GiB、同じ NAT）から実行する。
-# supervisor/Dockerfile のビルド → ECR へ push → ecspresso run → 結果を var/aws-bench/ へ取得
-.PHONY: aws-bench-runner-preview aws-bench-runner-up aws-bench-run aws-bench-image aws-bench-show
-# make の中では mise の環境変数が入らないので、provisioning/aws/mise.toml と同じ backend を渡す
-BENCH_RUNNER_PULUMI = cd provisioning/aws/bench-runner && $(AWS_SDK_ENV) PULUMI_BACKEND_URL="$${PULUMI_BACKEND_URL:-s3://isucon2026-pulumi-state}" pulumi
+# ベンチを Cloud Run Jobs（本番の Supervisor と同じ 4 vCPU / 8 GiB、Cloud NAT 固定 IP）から実行する。
+# supervisor/Dockerfile のビルド → Artifact Registry へ push → Cloud Run Job 実行 → 結果を var/gcp-bench/ へ取得
+.PHONY: gcp-bench-runner-init gcp-bench-runner-plan gcp-bench-runner-apply gcp-bench-run gcp-bench-image gcp-bench-show
 
-aws-bench-runner-preview:
-	$(BENCH_RUNNER_PULUMI) preview --stack "$(or $(RUNNER_STACK),dev)"
+gcp-bench-runner-init:
+	terraform -chdir=$(TF_RUNNER_DIR) init
 
-aws-bench-runner-up:
-	$(BENCH_RUNNER_PULUMI) up --stack "$(or $(RUNNER_STACK),dev)"
+gcp-bench-runner-plan:
+	terraform -chdir=$(TF_RUNNER_DIR) plan $(TF_VAR_FILE) $(TF_PROJECT_VAR)
+
+gcp-bench-runner-apply:
+	terraform -chdir=$(TF_RUNNER_DIR) apply $(TF_VAR_FILE) $(TF_PROJECT_VAR)
 
 # TEAM は必須（8,9,10 のように並べると同時に流す）。IMAGE（repository@digest）を指定するとビルドと push を省く
-aws-bench-run:
-	$(AWS_SDK_ENV) TEAM="$(TEAM)" BENCH_ARGS="$(BENCH_ARGS)" IMAGE="$(IMAGE)" HOST_STATS="$(HOST_STATS)" provisioning/aws/bench-runner/run.sh run
+gcp-bench-run:
+	TEAM="$(TEAM)" BENCH_ARGS="$(BENCH_ARGS)" IMAGE="$(IMAGE)" HOST_STATS="$(HOST_STATS)" $(TF_RUNNER_DIR)/run.sh run
 
-aws-bench-image:
-	$(AWS_SDK_ENV) provisioning/aws/bench-runner/run.sh image
+gcp-bench-image:
+	$(TF_RUNNER_DIR)/run.sh image
 
-aws-bench-show:
-	provisioning/aws/bench-runner/run.sh show $(RUN)
+gcp-bench-show:
+	$(TF_RUNNER_DIR)/run.sh show $(RUN)
 
-# ポータルの Supervisor（provisioning/aws/supervisor）用のイメージ。supervisor/Dockerfile に投稿用の写真のアーカイブと
-# 初期データの画像のダイジェストの表を同梱して linux/amd64 でビルドし、Supervisor stack の ECR へ push して、
-# Pulumi の image に書く値を表示する。どちらも bench-runner の結果バケットの assets/ から var/photos/ に取る
-# （PHOTOS_S3、DIGESTS_S3 で別の場所を指定できる）
+# ポータルの Supervisor（provisioning/gcp/supervisor）用のイメージ。supervisor/Dockerfile に投稿用の写真のアーカイブと
+# 初期データの画像のダイジェストの表を同梱して linux/amd64 でビルドし、Artifact Registry へ push して、
+# Terraform の image に書く値（repository@digest）を表示する。どちらも bench-runner の結果バケットの assets/ から var/photos/ に取る
+# （PHOTOS_GCS、DIGESTS_GCS で別の場所を指定できる）
 .PHONY: supervisor-photos supervisor-image
 SUPERVISOR_PHOTOS = var/photos/merged.zip
 SUPERVISOR_DIGESTS = var/photos/image-digests-large.bin
-SUPERVISOR_ASSETS = s3://$$($(BENCH_RUNNER_PULUMI) stack output infra --json --stack "$(or $(RUNNER_STACK),dev)" | jq -r .bucket)/assets
+SUPERVISOR_ASSETS = gs://$$(terraform -chdir=$(TF_RUNNER_DIR) output -raw bucket)/assets
 supervisor-photos: $(SUPERVISOR_PHOTOS) $(SUPERVISOR_DIGESTS)
 $(SUPERVISOR_PHOTOS):
 	mkdir -p $(dir $@)
-	$(AWS_SDK_ENV) aws s3 cp "$(or $(PHOTOS_S3),$(SUPERVISOR_ASSETS)/merged.zip)" $@
+	gcloud storage cp "$(or $(PHOTOS_GCS),$(SUPERVISOR_ASSETS)/merged.zip)" $@
 $(SUPERVISOR_DIGESTS):
 	mkdir -p $(dir $@)
-	$(AWS_SDK_ENV) aws s3 cp "$(or $(DIGESTS_S3),$(SUPERVISOR_ASSETS)/image-digests-large.bin)" $@
+	gcloud storage cp "$(or $(DIGESTS_GCS),$(SUPERVISOR_ASSETS)/image-digests-large.bin)" $@
 
 supervisor-image: $(SUPERVISOR_PHOTOS) $(SUPERVISOR_DIGESTS)
-	$(AWS_SDK_ENV) SUPERVISOR_STACK="$(or $(SUPERVISOR_STACK),portal-dev)" provisioning/aws/supervisor/image.sh
+	SUPERVISOR_DIR="$(or $(SUPERVISOR_DIR),$(TF_SUPERVISOR_DIR))" $(TF_SUPERVISOR_DIR)/image.sh
 
 # 初期データ（Large）の画像のダイジェストの表（bench -image-digests）を作る。すべての画像を描くので CPU 時間で
 # 50 分ほどかかる。できた表は bench-runner の結果バケットの assets/image-digests-large.bin に置く

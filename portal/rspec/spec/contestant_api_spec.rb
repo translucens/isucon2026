@@ -113,8 +113,8 @@ RSpec.describe 'contestant API' do
       res = portal_get('/api/contestant/cloud_formation', {}, session_headers)
       expect(res.code).to eq('200')
       body = Isuxportal::Proto::Services::Contestant::GetCloudFormationResponse.decode(res.body)
-      expect(body.template).to include('AWSTemplateFormatVersion')
-      expect(body.template).to include('ami-y')
+      expect(body.template).to include('provider "google"')
+      expect(body.template).to include('projects/isucon2026/global/images/family/isucon2026-problem-server')
     end
   end
 

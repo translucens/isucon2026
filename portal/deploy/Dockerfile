@@ -1,7 +1,7 @@
 # ポータル（Go）の本番イメージ。ビルドコンテキストは portal/ ディレクトリ。
 #   docker build -f deploy/Dockerfile --build-arg REVISION=$(git rev-parse --short HEAD) -t isuxportal .
-# 1 イメージに portal / worker / bot / notifyloop の 6 バイナリ（migrate / import-registration を含む）と SPA アセットを同梱し、
-# CMD でどのサービスを起動するか選ぶ（docker-entrypoint.sh）。
+# 1 イメージに portal / worker / bot / notifyloop / migrate / import-registration / router-data-proxy-block の
+# 7 バイナリと SPA アセットを同梱し、CMD でどのサービスを起動するか選ぶ（docker-entrypoint.sh）。
 
 # --- React SPA（webpack 5 + pnpm 9）→ public/packs + manifest.json + sw.js（CT-3 / CT-4）
 FROM mirror.gcr.io/library/node:24-alpine AS frontend
@@ -13,7 +13,7 @@ COPY frontend/ ./
 ENV NODE_ENV=production
 RUN pnpm run webpack
 
-# --- Go バイナリ 6 本（CGO 無効の静的リンク）
+# --- Go バイナリ 7 本（CGO 無効の静的リンク）
 FROM mirror.gcr.io/library/golang:1.26-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -21,17 +21,21 @@ RUN go mod download
 COPY . .
 ARG GO_BUILD_PROCS=1
 ARG GO_BUILD_MEMORY=1GiB
-RUN CGO_ENABLED=0 GOMEMLIMIT=${GO_BUILD_MEMORY} GOGC=50 go build -p ${GO_BUILD_PROCS} -trimpath -ldflags='-s -w' -o /out/ ./cmd/portal ./cmd/worker ./cmd/bot ./cmd/notifyloop ./cmd/migrate ./cmd/import-registration
+RUN CGO_ENABLED=0 GOMEMLIMIT=${GO_BUILD_MEMORY} GOGC=50 go build -p ${GO_BUILD_PROCS} -trimpath -ldflags='-s -w' -o /out/ \
+  ./cmd/portal \
+  ./cmd/worker \
+  ./cmd/bot \
+  ./cmd/notifyloop \
+  ./cmd/migrate \
+  ./cmd/import-registration \
+  ./cmd/router-data-proxy-block
 
 # --- 実行イメージ
 FROM mirror.gcr.io/library/debian:trixie-slim
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+  && apt-get install -y --no-install-recommends ca-certificates tzdata \
   && rm -rf /var/lib/apt/lists/* \
   && useradd --system --uid 1000 --create-home --home-dir /opt/portal portal
-# RDS certificates are separate from the operating system trust store.
-RUN curl --fail --silent --show-error https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
-    -o /etc/ssl/certs/rds-global-bundle.pem
 WORKDIR /opt/portal
 COPY --from=build /out/ /opt/portal/bin/
 COPY --from=frontend /src/frontend/public/ /opt/portal/public/

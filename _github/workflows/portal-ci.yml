@@ -7,12 +7,14 @@ on:
     paths:
       - ".github/workflows/portal-ci.yml"
       - "portal/**"
+      - "provisioning/gcp/**"
       - "mise.toml"
       - "mise.lock"
   pull_request:
     paths:
       - ".github/workflows/portal-ci.yml"
       - "portal/**"
+      - "provisioning/gcp/**"
       - "mise.toml"
       - "mise.lock"
 
@@ -26,6 +28,7 @@ concurrency:
 env:
   GO_VERSION: 1.26.5
   NODE_VERSION: 24.14.1
+  TERRAFORM_VERSION: 1.17.3
 
 jobs:
   portal-unit-contract-build:
@@ -46,7 +49,7 @@ jobs:
         working-directory: portal
       - run: |
           mkdir -p build
-          for command in portal worker bot notifyloop migrate import-registration; do
+          for command in portal worker bot notifyloop migrate import-registration router-data-proxy-block; do
             CGO_ENABLED=0 go build -trimpath -o "build/$command" "./cmd/$command"
           done
         working-directory: portal
@@ -136,7 +139,7 @@ jobs:
       - run: test -f public/packs/manifest.json && test -f public/sw.js
         working-directory: portal/frontend
 
-  # デプロイ資材の検証: 本番イメージのビルド（push なし）、Pulumi、ecspresso 定義
+  # デプロイ資材の検証: 本番イメージのビルド（push なし）、Terraform、デプロイスクリプト
   portal-deploy-lint:
     runs-on: actions-runner-processor
     steps:
@@ -151,18 +154,22 @@ jobs:
             REVISION=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: portal/deploy/pulumi/package-lock.json
-      - run: npm ci
-        working-directory: portal/deploy/pulumi
-      - run: npm run typecheck && npm test
-        working-directory: portal/deploy/pulumi
-      - uses: kayac/ecspresso@a695f3b95f6460a89995299ba049bc8177131759 # v2.8.8
-        with:
-          version-file: portal/deploy/.ecspresso-version
+          install: false
+          cache: true
+      - name: Install and verify pinned Terraform
+        run: |
+          mise install terraform
+          test "$(mise exec -- terraform version -json | jq -r .terraform_version)" = "$TERRAFORM_VERSION"
+      - name: Terraform format, validate, and test
+        run: |
+          mise exec -- terraform fmt -check -recursive portal/deploy/terraform provisioning/gcp
+          for dir in portal/deploy/terraform provisioning/gcp provisioning/gcp/bench-runner provisioning/gcp/supervisor provisioning/gcp/supervisor/production; do
+            mise exec -- terraform -chdir="$dir" init -backend=false
+            mise exec -- terraform -chdir="$dir" validate
+            mise exec -- terraform -chdir="$dir" test
+          done
       - run: python3 -m unittest discover -s portal/deploy/tests -v
 
   # HTTP 化した受け入れ RSpec（contest_spec の転用 + 登録/bench/envcheck/admin フロー）
@@ -216,11 +223,11 @@ jobs:
           ISUXPORTAL_DATABASE_URL: postgres://isuxportal:isuxportal@127.0.0.1:5432/isuxportal?sslmode=disable
           REDIS_URL: redis://127.0.0.1:6379/0
           DEFAULT_URL_HOST: 127.0.0.1:8081
-          AWS_ACCESS_KEY_ID: test-dummy
-          AWS_SECRET_ACCESS_KEY: test-dummy
-          AWS_EC2_METADATA_DISABLED: 'true'
+          GCP_PROJECT: isucon2026-test
+          GCP_REGION: asia-northeast1
+          ISUXPORTAL_AVAILABILITY_ZONES: asia-northeast1-a,asia-northeast1-b,asia-northeast1-c
           ISUXPORTAL_AVATAR_BUCKET: isuxportal-avatars-test
-          ISUXPORTAL_TEST_AMI_ID: ami-test
+          ISUXPORTAL_TEST_IMAGE: projects/isucon2026-test/global/images/isucon2026-envcheck
           ISUXPORTAL_ADMIN_LOGIN: admin
           ISUXPORTAL_ADMIN_PASSWORD: adminpass
           ISUXPORTAL_GITHUB_CLIENT_ID: gh-client

@@ -36,17 +36,17 @@ func TestInstanceRegistrationAndReplacement(t *testing.T) {
 			t.Fatalf("registration status = %d, want %d", res.StatusCode, status)
 		}
 	}
-	post(1, "i-0123456789abcdef0", "203.0.113.1", tok, 204)
+	post(1, "1000000000000000001", "203.0.113.1", tok, 204)
 	for n := 2; n <= 4; n++ {
-		post(n, fmt.Sprintf("i-0123456789abcdef%d", n), fmt.Sprintf("203.0.113.%d", n), tok, 204)
+		post(n, fmt.Sprintf("100000000000000000%d", n), fmt.Sprintf("203.0.113.%d", n), tok, 204)
 	}
 	var targetID int64
 	if err := p.DB.QueryRow(`SELECT id FROM contestant_instances WHERE team_id=$1 AND number=1`, teamID).Scan(&targetID); err != nil {
 		t.Fatal(err)
 	}
-	post(1, "i-0123456789abcdeff", "203.0.113.11", tok, 204)
+	post(1, "2000000000000000001", "203.0.113.11", tok, 204)
 	var replacedID int64
-	if err := p.DB.QueryRow(`SELECT id FROM contestant_instances WHERE team_id=$1 AND number=1 AND cloud_id=$2 AND public_ipv4_address=$3`, teamID, "i-0123456789abcdeff", "203.0.113.11").Scan(&replacedID); err != nil {
+	if err := p.DB.QueryRow(`SELECT id FROM contestant_instances WHERE team_id=$1 AND number=1 AND cloud_id=$2 AND public_ipv4_address=$3`, teamID, "2000000000000000001", "203.0.113.11").Scan(&replacedID); err != nil {
 		t.Fatal(err)
 	}
 	if replacedID != targetID {
@@ -65,13 +65,13 @@ func TestInstanceRegistrationAndReplacement(t *testing.T) {
 	if receive().JobHandle != nil {
 		t.Fatal("must wait for Router registration")
 	}
-	post(5, "i-0123456789abcdef0", "203.0.113.5", tok, 204)
-	post(5, "i-0123456789abcdef1", "203.0.113.6", tok, 204)
+	post(5, "1000000000000000005", "203.0.113.5", tok, 204)
+	post(5, "2000000000000000005", "203.0.113.6", tok, 204)
 	var cloud, public, private string
 	if err := p.DB.QueryRow(`SELECT cloud_id,public_ipv4_address,private_ipv4_address FROM team_routers WHERE team_id=$1`, teamID).Scan(&cloud, &public, &private); err != nil {
 		t.Fatal(err)
 	}
-	if cloud != "i-0123456789abcdef1" || public != "203.0.113.6" || private != "192.168.11.10" {
+	if cloud != "2000000000000000005" || public != "203.0.113.6" || private != "192.168.11.10" {
 		t.Fatalf("replacement = %s %s %s", cloud, public, private)
 	}
 	var count int
@@ -96,12 +96,13 @@ func TestInstanceRegistrationAndReplacement(t *testing.T) {
 	if got == nil || got.TargetIpv4Address != "203.0.113.6" || len(got.AllIpv4Addresses) != 4 || len(got.ExtraCommandArgs) < 2 || got.ExtraCommandArgs[0] != "--host" {
 		t.Fatalf("benchmark routing = %v", got)
 	}
-	post(5, "i-0123456789abcdef1", "203.0.113.7", "invalid", 401)
-	post(6, "i-0123456789abcdef1", "203.0.113.7", tok, 400)
+	post(5, "2000000000000000005", "203.0.113.7", "invalid", 401)
+	post(6, "2000000000000000005", "203.0.113.7", tok, 400)
 	post(1, "invalid", "203.0.113.7", tok, 400)
-	post(1, "i-0123456789abcdef1", "not-an-ip", tok, 400)
+	post(1, "i-0123456789abcdef1", "203.0.113.7", tok, 400)
+	post(1, "2000000000000000001", "not-an-ip", tok, 400)
 	timing["X-Isux-Timing-Contest-End"] = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)
-	post(5, "i-0123456789abcdef1", "203.0.113.8", tok, 409)
+	post(5, "2000000000000000005", "203.0.113.8", tok, 409)
 	var checks int
 	if err := p.DB.QueryRow(`SELECT count(*) FROM env_checks WHERE team_id=$1`, teamID).Scan(&checks); err != nil {
 		t.Fatal(err)

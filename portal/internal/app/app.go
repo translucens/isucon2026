@@ -20,7 +20,7 @@ type App struct {
 	Cache *cache.Cache
 	Jobs  *job.Env
 	Push  *external.WebPush
-	AWS   *external.AWS
+	GCP   *external.GCP
 	DB    *sql.DB
 }
 
@@ -56,11 +56,11 @@ func New(ctx context.Context) (*App, error) {
 		return nil, err
 	}
 
-	var aws *external.AWS
-	if a, err := external.NewAWS(ctx, cfg.AWSRegion); err != nil {
-		slog.Warn("aws client unavailable", "error", err)
+	var gcpClient *external.GCP
+	if g, err := external.NewGCP(ctx, cfg.GCPProject, cfg.GCPRegion, cfg.AvatarSignServiceAccount, cfg.TestMode); err != nil {
+		slog.Warn("gcp client unavailable", "error", err)
 	} else {
-		aws = a
+		gcpClient = g
 	}
 
 	jobs := &job.Env{
@@ -75,7 +75,7 @@ func New(ctx context.Context) (*App, error) {
 		},
 		GitHub: &external.GitHub{APIBaseURL: cfg.GitHub.APIBaseURL},
 		Push:   push,
-		AWS:    aws,
+		GCP:    gcpClient,
 		SSH:    &external.SSHExecutor{User: "isuadmin", PrivateKeyPath: cfg.IsuconAdminSSHKeyPath},
 	}
 
@@ -93,7 +93,7 @@ func New(ctx context.Context) (*App, error) {
 		Cache: jobs.Cache,
 		Jobs:  jobs,
 		Push:  push,
-		AWS:   aws,
+		GCP:   gcpClient,
 		DB:    conn,
 	}, nil
 }

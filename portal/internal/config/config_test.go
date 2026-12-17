@@ -57,3 +57,54 @@ func TestGitHubCallbackPathValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestGCPConfigDefaultsAndFallbacks(t *testing.T) {
+	t.Setenv("GCP_PROJECT", "")
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "fallback-proj")
+	t.Setenv("GCP_REGION", "")
+	t.Setenv("ISUXPORTAL_AVAILABILITY_ZONES", "")
+	t.Setenv("ISUXPORTAL_AVATAR_BUCKET", "")
+	t.Setenv("ISUXPORTAL_AVATAR_GCS_BUCKET", "gcs-avatars")
+	t.Setenv("ISUXPORTAL_TEST_IMAGE", "")
+	t.Setenv("ISUXPORTAL_TEST_AMI_ID", "legacy-test-image")
+	t.Setenv("ISUXPORTAL_CONTEST_IMAGE", "projects/p/global/images/contest")
+	t.Setenv("ISUXPORTAL_ROUTER_IMAGE", "projects/p/global/images/router")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GCPProject != "fallback-proj" {
+		t.Errorf("GCPProject = %q, want fallback-proj", cfg.GCPProject)
+	}
+	if cfg.GCPRegion != "asia-northeast1" {
+		t.Errorf("GCPRegion = %q, want asia-northeast1", cfg.GCPRegion)
+	}
+	if strings.Join(cfg.AvailabilityZones, ",") != "asia-northeast1-a,asia-northeast1-b,asia-northeast1-c" {
+		t.Errorf("AvailabilityZones = %v", cfg.AvailabilityZones)
+	}
+	if cfg.AvatarBucketName != "gcs-avatars" {
+		t.Errorf("AvatarBucketName = %q, want gcs-avatars", cfg.AvatarBucketName)
+	}
+	if cfg.TestImage != "legacy-test-image" {
+		t.Errorf("TestImage = %q, want legacy-test-image", cfg.TestImage)
+	}
+	if cfg.ContestImage != "projects/p/global/images/contest" || cfg.RouterImage != "projects/p/global/images/router" {
+		t.Errorf("images = %q, %q", cfg.ContestImage, cfg.RouterImage)
+	}
+
+	t.Setenv("GCP_PROJECT", "primary-proj")
+	t.Setenv("ISUXPORTAL_AVAILABILITY_ZONES", "asia-northeast1-a, asia-northeast1-b")
+	t.Setenv("ISUXPORTAL_AVATAR_BUCKET", "primary-avatars")
+	t.Setenv("ISUXPORTAL_TEST_IMAGE", "projects/p/global/images/envcheck")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GCPProject != "primary-proj" || cfg.AvatarBucketName != "primary-avatars" || cfg.TestImage != "projects/p/global/images/envcheck" {
+		t.Errorf("primary overrides failed: %+v", cfg)
+	}
+	if strings.Join(cfg.AvailabilityZones, ",") != "asia-northeast1-a,asia-northeast1-b" {
+		t.Errorf("custom AvailabilityZones = %v", cfg.AvailabilityZones)
+	}
+}

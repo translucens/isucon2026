@@ -23,7 +23,7 @@ type Handler struct {
 	cache *cache.Cache
 	jobs  *job.Env
 	push  *external.WebPush
-	aws   *external.AWS
+	gcp   *external.GCP
 
 	// fakeOAuth はテストモード限定の疑似 OAuth プロバイダ状態
 	fakeOAuth struct {
@@ -32,8 +32,8 @@ type Handler struct {
 	}
 }
 
-func New(cfg *config.Config, db *sql.DB, store *session.Store, c *cache.Cache, jobs *job.Env, push *external.WebPush, aws *external.AWS) *Handler {
-	h := &Handler{cfg: cfg, db: db, store: store, cache: c, jobs: jobs, push: push, aws: aws}
+func New(cfg *config.Config, db *sql.DB, store *session.Store, c *cache.Cache, jobs *job.Env, push *external.WebPush, gcp *external.GCP) *Handler {
+	h := &Handler{cfg: cfg, db: db, store: store, cache: c, jobs: jobs, push: push, gcp: gcp}
 	h.fakeOAuth.codes = map[string]map[string]any{}
 	return h
 }

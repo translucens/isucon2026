@@ -13,10 +13,10 @@ import (
 	"github.com/isucon/isucon2026/portal/internal/model"
 )
 
-var legacyBenchmarkHost = regexp.MustCompile(`^app\.team[1-9][0-9]*-aws\.127\.0\.0\.1\.nip\.io$`)
+var legacyBenchmarkHost = regexp.MustCompile(`^app\.team[1-9][0-9]*-gcp\.127\.0\.0\.1\.nip\.io$`)
 
-// SyncEC2Instances atomically registers tagged servers and internal Router endpoints.
-func (e *Env) SyncEC2Instances(ctx context.Context, instances []external.EC2Instance) error {
+// SyncGCEInstances atomically registers labeled GCE servers and internal Router endpoints.
+func (e *Env) SyncGCEInstances(ctx context.Context, instances []external.GCEInstance) error {
 	tx, err := e.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -26,7 +26,7 @@ func (e *Env) SyncEC2Instances(ctx context.Context, instances []external.EC2Inst
 	for _, i := range instances {
 		key := [2]int64{i.TeamID, i.Number}
 		if seen[key] {
-			return fmt.Errorf("duplicate EC2 assignment: team %d number %d", i.TeamID, i.Number)
+			return fmt.Errorf("duplicate GCE assignment: team %d number %d", i.TeamID, i.Number)
 		}
 		seen[key] = true
 		team, err := model.FindTeam(ctx, tx, i.TeamID)
@@ -36,8 +36,9 @@ func (e *Env) SyncEC2Instances(ctx context.Context, instances []external.EC2Inst
 		if team == nil {
 			return fmt.Errorf("unknown portal team %d", i.TeamID)
 		}
+		state := external.NormalizeGCEState(i.State)
 		status := resources.ContestantInstance_UNKNOWN
-		switch i.State {
+		switch state {
 		case "running":
 			status = resources.ContestantInstance_RUNNING
 		case "stopped":
@@ -47,9 +48,9 @@ func (e *Env) SyncEC2Instances(ctx context.Context, instances []external.EC2Inst
 		case "stopping", "shutting-down":
 			status = resources.ContestantInstance_MODIFYING
 		default:
-			return fmt.Errorf("unsupported EC2 state %q", i.State)
+			return fmt.Errorf("unsupported GCE state %q", i.State)
 		}
-		public := sql.NullString{String: i.PublicIPAddress, Valid: i.PublicIPAddress != "" && i.State == "running"}
+		public := sql.NullString{String: i.PublicIPAddress, Valid: i.PublicIPAddress != "" && state == "running"}
 		if i.Number == 5 {
 			if !legacyBenchmarkHost.MatchString(i.BenchmarkHost) {
 				return fmt.Errorf("invalid benchmark host for team %d", i.TeamID)

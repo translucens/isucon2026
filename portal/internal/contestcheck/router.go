@@ -108,7 +108,7 @@ func CollectRouter(ctx context.Context, run Command) (map[string]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	paths := []string{"/usr/sbin/haproxy", "/usr/sbin/sshd", "/etc/sysctl.d/90-isucon-router.conf", "/run/isureal-haproxy", "/etc/ssh", "/etc/isucon/router.env", "/etc/isucon/router-control.env", "/etc/isucon/haproxy", "/etc/netplan", "/opt/isucon/bin", "/etc/systemd/system/isureal-router.service", "/etc/systemd/system/isureal-router-control.service", "/etc/systemd/system/isureal-haproxy.service", "/home/isuadmin/.ssh/authorized_keys"}
+	paths := []string{"/usr/sbin/haproxy", "/usr/sbin/sshd", "/etc/default/instance_configs.cfg", "/etc/sysctl.d/90-isucon-router.conf", "/run/isureal-haproxy", "/etc/ssh", "/etc/isucon/router.env", "/etc/isucon/router-control.env", "/etc/isucon/haproxy", "/etc/netplan", "/opt/isucon/bin", "/etc/systemd/system/isureal-router.service", "/etc/systemd/system/isureal-router-control.service", "/etc/systemd/system/isureal-haproxy.service", "/home/isuadmin/.ssh/authorized_keys"}
 	for _, root := range paths {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -141,14 +141,12 @@ func CollectRouter(ctx context.Context, run Command) (map[string]string, error) 
 }
 
 func CheckRouterAccess(ctx context.Context, run Command) (string, error) {
-	pkg, err := run(ctx, "dpkg-query", "-W", "-f=${db:Status-Status}", "ec2-instance-connect")
-	if err == nil && strings.TrimSpace(string(pkg)) != "not-installed" {
-		return "", fmt.Errorf("EC2 Instance Connect is not fully removed")
+	cfg, err := run(ctx, "cat", "/etc/default/instance_configs.cfg")
+	if err != nil {
+		return "", fmt.Errorf("GCE guest-agent SSH config is missing: %w", err)
 	}
-	if err != nil { // Command failure must be a genuine missing-package result.
-		if !strings.Contains(string(pkg), "no packages found matching") {
-			return "", fmt.Errorf("cannot establish EC2 Instance Connect package state")
-		}
+	if !guestAccountsDisabled(string(cfg)) {
+		return "", fmt.Errorf("GCE guest-agent accounts_daemon is not disabled")
 	}
 	ssh, err := run(ctx, "sshd", "-T", "-C", "user=isucon,host=localhost,addr=127.0.0.1")
 	if err != nil {
@@ -158,6 +156,29 @@ func CheckRouterAccess(ctx context.Context, run Command) (string, error) {
 		return "", fmt.Errorf("SSH AuthorizedKeysCommand is enabled")
 	}
 	return string(ssh), nil
+}
+
+func guestAccountsDisabled(cfg string) bool {
+	inDaemons := false
+	for _, raw := range strings.Split(cfg, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section := strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+			inDaemons = section == "daemons"
+			continue
+		}
+		if !inDaemons {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "accounts_daemon") && strings.EqualFold(strings.TrimSpace(v), "false") {
+			return true
+		}
+	}
+	return false
 }
 
 func NormalizeHAProxyState(output string) (string, error) {

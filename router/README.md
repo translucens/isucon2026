@@ -41,15 +41,15 @@ Router 側の環境変数名 `ROUTER_PORTAL_ENDPOINT` は維持しています�
 
 ### 配備と旧構成からの移行
 
-`provisioning/ansible/prepare.yml` が両方の Go バイナリをビルドし、Router AMI に配置します。
-Pulumi の user-data と参加者用 CloudFormation は、新しい unit と環境変数を使用します。
+`provisioning/ansible/prepare.yml` が両方の Go バイナリをビルドし、Router 用 GCE イメージ（`make image ROLE=router`）に配置します。
+作問用 Terraform（`provisioning/gcp/`）と参加者用 Terraform テンプレート（`contest.tf.tmpl`）は、新しい unit と環境変数を使用します。
 
-1. 新しいコードで Router AMI をビルドします。
-2. 作問用 Pulumi の `routerAmiId`、またはポータルの `ISUXPORTAL_ROUTER_AMI_ID` を新しい AMI に設定します。
-3. Pulumi の変更を適用します。ポータルの環境変数を変えた場合は ecspresso でポータルも再デプロイします。
+1. 新しいコードで Router イメージをビルドします。
+2. 作問用 Terraform の `router_image`（またはイメージファミリー）、ポータルの `ISUXPORTAL_ROUTER_IMAGE` を新しいイメージに設定します。
+3. Terraform の変更を適用します。ポータルの環境変数を変えた場合は `portal/deploy/deploy.sh` でポータルも再デプロイします。
 4. 新規の検証用競技環境を作成し、両サービスの起動、Router の `/readyz`、実ベンチの成功を確認します。
 
-古い AMI には `isureal-router-control` がないため、新しいテンプレートと組み合わせないでください。
+古いイメージには `isureal-router-control` がないため、新しいテンプレートと組み合わせないでください。
 既存の競技インスタンスをこのソース変更だけで自動更新する処理はありません。
 旧 `isureal-portal` との同時起動はポートが競合するため避けてください。
 
@@ -168,7 +168,7 @@ bandwidth は bit/s で、正数かつ各ペアが same 以下でなければな
 
 - Router namespace へ namespaced `net.ipv4.ip_forward=1` を起動時に設定し、Router に `NET_ADMIN` を付与する。
 - HAProxy は同じ namespace で、Router と同じ環境変数を使って起動する（`router/Dockerfile` の `haproxy` target、
-  AWS では `isureal-haproxy.service`）。
+  GCE イメージでは `isureal-haproxy.service`）。
 - 各 server は専用 segment だけに接続し、peer subnet の next hop を対応 Router local IP にする。
 - Controller state は memory のみである。再起動後は Portal から snapshot を受けて再構築するまで ready にならない。
 - HTTPS は `ROUTER_HTTPS_LISTEN_ADDRESS` と証明書を渡したときだけ有効になる。WAF/外部認証/HA/長期 metrics は

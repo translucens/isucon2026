@@ -69,7 +69,7 @@ func TestBenchmarkJobMaskingContract(t *testing.T) {
 		ID:             1,
 		TeamID:         2,
 		Status:         model.JobFinished,
-		InstanceName:   sql.NullString{String: "apne1-az1", Valid: true},
+		InstanceName:   sql.NullString{String: "asia-northeast1-a", Valid: true},
 		PostValidation: true,
 		CreatedAt:      time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC),
 		UpdatedAt:      time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC),
@@ -84,8 +84,8 @@ func TestBenchmarkJobMaskingContract(t *testing.T) {
 	}
 
 	admin := job.ToPB(model.JobToPBOptions{Admin: true})
-	if admin.InstanceName != "apne1-az1" {
-		t.Errorf("admin instance_name = %q, want apne1-az1", admin.InstanceName)
+	if admin.InstanceName != "asia-northeast1-a" {
+		t.Errorf("admin instance_name = %q, want asia-northeast1-a", admin.InstanceName)
 	}
 	if !admin.PostValidation {
 		t.Error("admin post_validation must be true")

@@ -167,7 +167,9 @@ class AdminContestantInstanceListInternal extends React.Component<Props, State> 
         <td>{id}</td>
         <td>
           <a
-            href={`https://ap-northeast-1.console.aws.amazon.com/ec2/v2/home?region=ap-northeast-1#InstanceDetails:instanceId=${ci.cloudId}`}
+            href={`https://console.cloud.google.com/compute/instances?q=${encodeURIComponent(ci.cloudId)}`}
+            target="_blank"
+            rel="noopener noreferrer"
           >
             {ci.cloudId}
           </a>

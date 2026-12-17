@@ -30,8 +30,15 @@ func TestAdminSSHBootstrap(t *testing.T) {
 		fn   func(*config.Config, int64, string, time.Time) (string, error)
 	}{{"test", TestTemplate}, {"contest", ContestTemplate}} {
 		t.Run(render.name, func(t *testing.T) {
-			cfg := &config.Config{PublicURLHost: "portal.example", TestAMIID: "ami-test", ContestAMIID: "ami-test", CheckerSecret: []byte("test"), IsuconAdminSSHKeyPath: adminKey(t)}
-			document, err := render.fn(cfg, 60001, "apne1-az2", time.Now())
+			cfg := &config.Config{
+				PublicURLHost:         "portal.example",
+				TestImage:             "projects/isucon2026/global/images/isucon2026-envcheck",
+				ContestImage:          "projects/isucon2026/global/images/isucon2026-problem-server",
+				RouterImage:           "projects/isucon2026/global/images/isucon2026-router",
+				CheckerSecret:         []byte("test"),
+				IsuconAdminSSHKeyPath: adminKey(t),
+			}
+			document, err := render.fn(cfg, 60001, "asia-northeast1-a", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -50,11 +57,8 @@ func TestAdminSSHBootstrap(t *testing.T) {
 			if strings.Contains(document, string(private)) || strings.Contains(document, base64.StdEncoding.EncodeToString(private)) || strings.Contains(document, "PRIVATE KEY") {
 				t.Fatal("private key leaked into template")
 			}
-			if len(document) > 51200 {
-				t.Fatalf("template upload limit exceeded: %d", len(document))
-			}
 			cfg.IsuconAdminSSHKeyPath = adminKey(t)
-			other, err := render.fn(cfg, 60001, "apne1-az2", time.Now())
+			other, err := render.fn(cfg, 60001, "asia-northeast1-a", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,13 +71,13 @@ func TestAdminSSHBootstrap(t *testing.T) {
 
 func TestAdminSSHKeyRequired(t *testing.T) {
 	for _, contents := range []string{"", "not a private key"} {
-		cfg := &config.Config{TestAMIID: "ami-test", CheckerSecret: []byte("test")}
+		cfg := &config.Config{TestImage: "projects/isucon2026/global/images/isucon2026-envcheck", CheckerSecret: []byte("test")}
 		if contents != "" {
 			cfg.IsuconAdminSSHKeyPath = filepath.Join(t.TempDir(), "invalid")
 			os.WriteFile(cfg.IsuconAdminSSHKeyPath, []byte(contents), 0600)
 		}
 		for _, render := range []func(*config.Config, int64, string, time.Time) (string, error){TestTemplate, ContestTemplate} {
-			document, err := render(cfg, 1, "apne1-az1", time.Now())
+			document, err := render(cfg, 1, "asia-northeast1-a", time.Now())
 			if err == nil || document != "" {
 				t.Fatal("missing/invalid admin key must fail closed")
 			}

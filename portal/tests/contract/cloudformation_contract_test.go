@@ -23,10 +23,12 @@ func cfnConfig(t *testing.T) *config.Config {
 	return &config.Config{
 		IsuconAdminSSHKeyPath: key,
 		PublicURLHost:         "portal.test.invalid",
-		TestAMIID:             "ami-test",
-		ContestAMIID:          "ami-contest",
+		GCPRegion:             "asia-northeast1",
+		TestImage:             "projects/isucon2026/global/images/isucon2026-envcheck",
+		ContestImage:          "projects/isucon2026/global/images/isucon2026-problem-server",
+		RouterImage:           "projects/isucon2026/global/images/isucon2026-router",
 		CheckerSecret:         checkerSecret(t),
-		AvailabilityZones:     []string{"apne1-az1", "apne1-az2", "apne1-az4"},
+		AvailabilityZones:     []string{"asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"},
 		Timing: config.Timing{
 			ContestStart: timePtr(time.Date(2026, 11, 25, 1, 0, 0, 0, time.UTC)),
 			ContestEnd:   timePtr(time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)),
@@ -36,7 +38,7 @@ func cfnConfig(t *testing.T) *config.Config {
 
 func timePtr(t time.Time) *time.Time { return &t }
 
-// FR-C-7 / FR-S-5: CFn テンプレートには AZ・AMI・portal_host と、
+// FR-C-7 / FR-S-5: Terraform テンプレートにはゾーン・イメージ・portal_host と、
 // base64(JSON) の portal_credentials（検証可能な checker token 入り）が埋まる。
 func TestCloudFormationTemplateContract(t *testing.T) {
 	cfg := cfnConfig(t)
@@ -45,20 +47,20 @@ func TestCloudFormationTemplateContract(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		render func() (string, error)
-		amiID  string
+		image  string
 		expiry int64
 	}{
 		{
 			name:   "test template",
-			render: func() (string, error) { return cloudformation.TestTemplate(cfg, 42, "apne1-az2", now) },
-			amiID:  "ami-test",
+			render: func() (string, error) { return cloudformation.TestTemplate(cfg, 42, "asia-northeast1-b", now) },
+			image:  "projects/isucon2026/global/images/isucon2026-envcheck",
 			// test は contest_start 起点（非 staging）
 			expiry: cfg.Timing.ContestStart.Unix(),
 		},
 		{
 			name:   "contest template",
-			render: func() (string, error) { return cloudformation.ContestTemplate(cfg, 42, "apne1-az2", now) },
-			amiID:  "ami-contest",
+			render: func() (string, error) { return cloudformation.ContestTemplate(cfg, 42, "asia-northeast1-b", now) },
+			image:  "projects/isucon2026/global/images/isucon2026-problem-server",
 			// contest は contest_end + 24h
 			expiry: cfg.Timing.ContestEnd.Unix() + 24*60*60,
 		},
@@ -68,14 +70,14 @@ func TestCloudFormationTemplateContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(template, "AWSTemplateFormatVersion") {
-				t.Error("template must be a CloudFormation document")
+			if !strings.Contains(template, `provider "google"`) {
+				t.Error("template must be a GCP Terraform document")
 			}
-			if !strings.Contains(template, "apne1-az2") {
+			if !strings.Contains(template, "asia-northeast1-b") {
 				t.Error("template must embed the availability zone")
 			}
-			if !strings.Contains(template, tc.amiID) {
-				t.Errorf("template must embed AMI %s", tc.amiID)
+			if !strings.Contains(template, tc.image) {
+				t.Errorf("template must embed image %s", tc.image)
 			}
 			if !strings.Contains(template, "portal.test.invalid") {
 				t.Error("template must embed portal host")
@@ -107,21 +109,21 @@ func TestCloudFormationTemplateContract(t *testing.T) {
 	}
 }
 
-func TestCloudFormationTestTemplateRequiresAMI(t *testing.T) {
+func TestCloudFormationTestTemplateRequiresImage(t *testing.T) {
 	cfg := cfnConfig(t)
-	cfg.TestAMIID = ""
-	if _, err := cloudformation.TestTemplate(cfg, 1, "apne1-az1", time.Now()); err == nil {
-		t.Error("test template without AMI must fail")
+	cfg.TestImage = ""
+	if _, err := cloudformation.TestTemplate(cfg, 1, "asia-northeast1-a", time.Now()); err == nil {
+		t.Error("test template without image must fail")
 	}
 }
 
 func TestEnvCheckTemplateUsesISUCON2026(t *testing.T) {
 	cfg := cfnConfig(t)
-	template, err := cloudformation.TestTemplate(cfg, 42, "apne1-az2", time.Now())
+	template, err := cloudformation.TestTemplate(cfg, 42, "asia-northeast1-b", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"AWS CloudFormation for ISUCON2026 Environment Checks", "Value: isucon2026-envcheck-001", "InstanceType: c7i.large"} {
+	for _, want := range []string{"GCP Terraform for ISUCON2026 Environment Checks", `name         = "isucon2026-envcheck-001"`, `machine_type = "c4-highcpu-2"`} {
 		if !strings.Contains(template, want) {
 			t.Errorf("envcheck template must contain %q", want)
 		}
@@ -130,11 +132,9 @@ func TestEnvCheckTemplateUsesISUCON2026(t *testing.T) {
 		t.Error("envcheck template must not retain ISUCON14 branding")
 	}
 	for text, count := range map[string]int{
-		"Type: AWS::EC2::Instance\n":                            5,
-		"InstanceType: c5.large":                                2,
-		"InstanceType: c7i.large":                               2,
-		"InstanceType: c6in.large":                              1,
-		"Type: AWS::EC2::EIP\n":                                 5,
+		`resource "google_compute_instance"`:                    5,
+		`machine_type = "c4-highcpu-2"`:                         5,
+		`resource "google_compute_address"`:                     5,
 		"path: /opt/isucon-env-checker/portal_credentials.json": 5,
 	} {
 		if got := strings.Count(template, text); got != count {
@@ -142,13 +142,13 @@ func TestEnvCheckTemplateUsesISUCON2026(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"isucon2026-envcheck-001", "isucon2026-envcheck-002", "isucon2026-envcheck-003", "isucon2026-envcheck-004", "isucon2026-envcheck-005"} {
-		if !strings.Contains(template, "Value: "+name) {
+		if !strings.Contains(template, `"`+name+`"`) {
 			t.Errorf("missing envcheck instance %s", name)
 		}
 	}
 	for _, line := range strings.Split(template, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "Value:") || strings.HasPrefix(trimmed, "Description:") || (strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && strings.HasSuffix(line, ":")) {
+		if strings.HasPrefix(trimmed, "resource ") || strings.HasPrefix(trimmed, "output ") || strings.HasPrefix(trimmed, "description ") {
 			for _, role := range []string{"app", "db", "router"} {
 				if strings.Contains(strings.ToLower(line), role) {
 					t.Errorf("envcheck template exposes role %q in %q", role, line)
@@ -188,19 +188,16 @@ func extractPortalCredentials(t *testing.T, template string) []byte {
 
 func TestContestTemplateProvides2026Topology(t *testing.T) {
 	cfg := cfnConfig(t)
-	cfg.RouterAMIID = "ami-router"
-	document, err := cloudformation.ContestTemplate(cfg, 42, "apne1-az2", time.Now())
+	document, err := cloudformation.ContestTemplate(cfg, 42, "asia-northeast1-b", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for text, count := range map[string]int{
-		"Type: AWS::EC2::Instance\n":                                5,
-		"InstanceType: c5.large":                                    2,
-		"InstanceType: c7i.large":                                   2,
-		"InstanceType: c6in.large":                                  1,
-		"Type: AWS::EC2::EIP\n":                                     5,
-		"Type: AWS::EC2::Subnet\n":                                  6,
-		"NetworkInterfaceId: !Ref RouterDataInterface":              13,
+		`resource "google_compute_instance"`:                        5,
+		`resource "google_compute_address"`:                         5,
+		`resource "google_compute_subnetwork"`:                      6,
+		`resource "google_compute_route"`:                           12,
+		`next_hop_ip = "192.168.10.10"`:                             12,
 		"path: /etc/systemd/system/isucon-register.service\n":       5,
 		"systemctl enable --now --no-block isucon-register.service": 5,
 	} {
@@ -208,7 +205,20 @@ func TestContestTemplateProvides2026Topology(t *testing.T) {
 			t.Errorf("%q count = %d, want %d", text, got, count)
 		}
 	}
-	for _, want := range []string{"AWS CloudFormation for ISUCON2026", "ImageId: ami-router", "SourceDestCheck: false", "ROUTER_TEAM_NUMBER=42", "app.team42-aws.127.0.0.1.nip.io", "ISUREAL_DB_HOST=192.168.4.10", "Iops: 6000", "Throughput: 200", "RouterPublicIP:", "Value: !Ref RouterIP", "RuleAction: deny"} {
+	for _, want := range []string{
+		"GCP Terraform for ISUCON2026 Contest",
+		`image = "projects/isucon2026/global/images/isucon2026-router"`,
+		"can_ip_forward = true",
+		"ROUTER_TEAM_NUMBER=42",
+		"app.team42-gcp.127.0.0.1.nip.io",
+		"ISUREAL_DB_HOST=192.168.4.10",
+		"provisioned_iops       = 6000",
+		"provisioned_throughput = 200",
+		`output "router_public_ip"`,
+		"value = google_compute_address.router.address",
+		`direction          = "EGRESS"`,
+		"deny {",
+	} {
 		if !strings.Contains(document, want) {
 			t.Errorf("missing %q", want)
 		}

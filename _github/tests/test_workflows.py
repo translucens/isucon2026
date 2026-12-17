@@ -154,6 +154,7 @@ class WorkflowRoutingTest(unittest.TestCase):
             "backend/internal/service/auth.go": set(),
             "frontend/src/App.tsx": {"frontend-ci.yml"},
             "portal/internal/handler/admin.go": {"portal-ci.yml", "supervisor-ci.yml"},
+            "provisioning/gcp/main.tf": {"portal-ci.yml"},
             "supervisor/src/main.rs": {"supervisor-ci.yml"},
             "bench/main.go": {"supervisor-ci.yml"},
             "router/internal/config/config.go": {"router-ci.yml"},
@@ -198,6 +199,21 @@ class WorkflowRoutingTest(unittest.TestCase):
                 all_workflows["ci.yml"], "pull_request", "main", "docs/example.env"
             )
         )
+
+    def test_portal_ci_validates_gcp_terraform_and_uses_gcp_env(self):
+        text = (WORKFLOWS / "portal-ci.yml").read_text()
+        for legacy in ("pulumi", "ecspresso", "AWS_ACCESS_KEY_ID", "ISUXPORTAL_TEST_AMI_ID"):
+            self.assertNotIn(legacy, text)
+        for expected in (
+            "TERRAFORM_VERSION",
+            "portal/deploy/terraform",
+            "provisioning/gcp",
+            "GCP_PROJECT",
+            "GCP_REGION",
+            "ISUXPORTAL_AVAILABILITY_ZONES",
+            "ISUXPORTAL_TEST_IMAGE",
+        ):
+            self.assertIn(expected, text)
 
 
 if __name__ == "__main__":

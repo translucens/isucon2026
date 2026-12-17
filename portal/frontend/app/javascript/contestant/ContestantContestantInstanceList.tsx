@@ -117,7 +117,7 @@ export const ContestantContestantInstanceList: React.FC<Props> = ({ session, cli
       {true && (
         <>
           <header>
-            <h1 className="title is-1">CloudFormation テンプレート</h1>
+            <h1 className="title is-1">Terraform テンプレート</h1>
           </header>
           <p className="my-1">
             このテンプレートはチームごとに固有のものなので<b>共有厳禁</b>です。
@@ -125,9 +125,9 @@ export const ContestantContestantInstanceList: React.FC<Props> = ({ session, cli
           <a
             className={`button is-info ${template === "" ? "is-loading" : ""}`}
             href={templateBase64}
-            download="contest_cloudformation.yaml"
+            download="contest.tf"
           >
-            CloudFormation テンプレートをダウンロード
+            Terraform テンプレートをダウンロード
           </a>
 
           <article className="message mt-4">
@@ -137,22 +137,22 @@ export const ContestantContestantInstanceList: React.FC<Props> = ({ session, cli
             <div className="message-body">
               <ol className="content ml-4">
                 <li>
-                  <a href="https://ap-northeast-1.console.aws.amazon.com/cloudformation/home?region=ap-northeast-1#/">
-                    AWS マネジメントコンソールの CloudFormation
+                  <a href="https://console.cloud.google.com/?cloudshell=true" target="_blank" rel="noopener noreferrer">
+                    Google Cloud コンソール（Cloud Shell）
                   </a>{" "}
-                  を開く。右上が「東京」(アジアパシフィック (東京) ap-northeast-1)になっていることを確認。
-                </li>
-                <li>「スタックを作成」をクリック。</li>
-                <li>
-                  「既存のテンプレートを選択」、「テンプレートファイルのアップロード」を指定し、ダウンロードしたテンプレートをアップロードする。
+                  を開き、競技用の Google Cloud プロジェクトを選択する。
                 </li>
                 <li>
-                  スタック名は任意のもの、それ以外の箇所は変更せずに画面にしたがって進める。最後の「AWS CloudFormation
-                  によって IAM リソースが作成される場合があることを承認します。」に<b>チェックを入れた上で</b>
-                  、「送信」をクリック。
+                  Cloud Shell 上で作業ディレクトリを作成し、ダウンロードした <code>contest.tf</code> をアップロードする。
                 </li>
                 <li>
-                  「スタックの作成」を実行後から約5分後にインスタンスが起動し、このページのサーバーリストでインスタンスが確認できるようになります。
+                  Cloud Shell で以下を実行し、競技環境を作成する（<code>&lt;PROJECT_ID&gt;</code> はご自身のプロジェクト ID に置き換えてください）。
+                  <pre>
+                    <code>{`terraform init\nterraform apply -var="project_id=<PROJECT_ID>"`}</code>
+                  </pre>
+                </li>
+                <li>
+                  <code>terraform apply</code> の完了から約5分後にインスタンスが起動し、このページのサーバーリストでインスタンスが確認できるようになります。
                 </li>
               </ol>
             </div>

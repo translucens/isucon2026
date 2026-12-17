@@ -11,16 +11,15 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"cloud.google.com/go/storage"
+	"google.golang.org/api/option"
 
 	"github.com/isucon/isucon2026/portal/internal/db"
 	"github.com/isucon/isucon2026/portal/internal/registrationmigration"
 )
 
 func main() {
-	input := flag.String("snapshot", "", "sanitized snapshot JSON file or private s3://bucket/key")
+	input := flag.String("snapshot", "", "sanitized snapshot JSON file or private gs://bucket/object")
 	apply := flag.Bool("apply", false, "import into an empty ISUXPORTAL_DATABASE_URL (default: validation only)")
 	rehearsal := flag.String("create-rehearsal-database", "", "create a fresh rehearsal_* database on the configured server and import there (requires -apply)")
 	verify := flag.Bool("verify-only", false, "compare destination records with the snapshot without writing")
@@ -82,24 +81,42 @@ func run(path string, apply bool, rehearsal string, verify bool) error {
 	return nil
 }
 
+type closingReader struct {
+	io.ReadCloser
+	closeClient func() error
+}
+
+func (c *closingReader) Close() error {
+	rerr := c.ReadCloser.Close()
+	cerr := c.closeClient()
+	if rerr != nil {
+		return rerr
+	}
+	return cerr
+}
+
 func openSnapshot(ctx context.Context, path string) (io.ReadCloser, error) {
-	if !strings.HasPrefix(path, "s3://") {
+	if !strings.HasPrefix(path, "gs://") {
 		return os.Open(path)
 	}
 	u, err := url.Parse(path)
 	if err != nil || u.Host == "" || len(u.Path) <= 1 || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("snapshot must be s3://bucket/key without credentials or query")
+		return nil, fmt.Errorf("snapshot must be gs://bucket/object without credentials or query")
 	}
-	cfg, err := awsconfig.LoadDefaultConfig(ctx)
+	var opts []option.ClientOption
+	if os.Getenv("STORAGE_EMULATOR_HOST") != "" {
+		opts = append(opts, option.WithoutAuthentication())
+	}
+	client, err := storage.NewClient(ctx, opts...)
 	if err != nil {
 		return nil, err
 	}
-	client := s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true })
-	result, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(u.Host), Key: aws.String(strings.TrimPrefix(u.Path, "/"))})
+	reader, err := client.Bucket(u.Host).Object(strings.TrimPrefix(u.Path, "/")).NewReader(ctx)
 	if err != nil {
+		client.Close()
 		return nil, err
 	}
-	return result.Body, nil
+	return &closingReader{ReadCloser: reader, closeClient: client.Close}, nil
 }
 
 func validateRehearsalDatabase(name string) error {

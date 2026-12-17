@@ -1,4 +1,4 @@
-// envcheck verifies the participant's AWS environment and reports it to the portal.
+// envcheck verifies the participant's GCP environment and reports it to the portal.
 package main
 
 import (
@@ -7,18 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
-	"github.com/aws/aws-sdk-go-v2/service/ec2"
-	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	compute "cloud.google.com/go/compute/apiv1"
+	"cloud.google.com/go/compute/apiv1/computepb"
+	"cloud.google.com/go/compute/metadata"
+	"google.golang.org/api/iterator"
+
+	"github.com/isucon/isucon2026/portal/internal/contestcheck"
 )
 
 type credentials struct {
@@ -26,9 +27,26 @@ type credentials struct {
 	Token string `json:"token"`
 }
 type checkInfo struct {
-	AMI string `json:"ami_id"`
-	AZ  string `json:"az_id"`
+	Image string `json:"image"`
+	Zone  string `json:"zone"`
+	AMI   string `json:"ami_id"`
+	AZ    string `json:"az_id"`
 }
+
+func (c checkInfo) expectedImage() string {
+	if c.Image != "" {
+		return contestcheck.NormalizeImageRef(c.Image)
+	}
+	return contestcheck.NormalizeImageRef(c.AMI)
+}
+
+func (c checkInfo) expectedZone() string {
+	if c.Zone != "" {
+		return c.Zone
+	}
+	return c.AZ
+}
+
 type result struct {
 	Token        string `json:"token"`
 	Name         string `json:"name"`
@@ -41,13 +59,14 @@ type result struct {
 type instance struct {
 	ID             string `json:"instance_id"`
 	Name           string `json:"name"`
-	Type           string `json:"instance_type"`
-	AMI            string `json:"ami_id"`
-	AZ             string `json:"az_id"`
+	Type           string `json:"machine_type"`
+	Image          string `json:"image"`
+	ImageFamily    string `json:"image_family,omitempty"`
+	Zone           string `json:"zone"`
 	State          string `json:"state"`
-	VolumeCount    int    `json:"volume_count"`
-	VolumeSize     int32  `json:"volume_size"`
-	VolumeType     string `json:"volume_type"`
+	VolumeCount    int    `json:"disk_count"`
+	VolumeSize     int64  `json:"disk_size_gb"`
+	VolumeType     string `json:"disk_type"`
 	InterfaceCount int    `json:"interface_count"`
 }
 type environment struct {
@@ -58,6 +77,29 @@ type environment struct {
 type portal struct {
 	client      *http.Client
 	credentials credentials
+}
+
+func shortName(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if idx := strings.LastIndex(ref, "/"); idx >= 0 {
+		return ref[idx+1:]
+	}
+	return ref
+}
+
+func normalizeState(status string) string {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "RUNNING":
+		return "running"
+	case "TERMINATED", "STOPPED":
+		return "stopped"
+	case "PROVISIONING", "STAGING":
+		return "pending"
+	case "STOPPING", "SUSPENDING", "REPAIRING":
+		return "stopping"
+	default:
+		return strings.ToLower(strings.TrimSpace(status))
+	}
 }
 
 func (p portal) info(ctx context.Context, name string) (checkInfo, error) {
@@ -78,8 +120,8 @@ func (p portal) info(ctx context.Context, name string) (checkInfo, error) {
 	if err := json.NewDecoder(res.Body).Decode(&info); err != nil {
 		return info, err
 	}
-	if info.AMI == "" || info.AZ == "" {
-		return info, errors.New("portal AMI or AZ is not configured")
+	if info.expectedImage() == "" || info.expectedZone() == "" {
+		return info, errors.New("portal image or zone is not configured")
 	}
 	return info, nil
 }
@@ -105,15 +147,17 @@ func (p portal) send(ctx context.Context, r result) error {
 	return nil
 }
 
-// envcheckTypes is the instance type of isucon2026-envcheck-001 … 005, matching
+// envcheckTypes is the machine type of isucon2026-envcheck-001 … 005, matching
 // EnvCheckInstances in portal/internal/cloudformation.
-var envcheckTypes = [5]string{"c5.large", "c7i.large", "c7i.large", "c5.large", "c6in.large"}
+var envcheckTypes = [5]string{"c4-highcpu-2", "c4-highcpu-2", "c4-highcpu-2", "c4-highcpu-2", "c4-highcpu-2"}
 
 func validate(e environment, info checkInfo) []string {
 	var failures []string
 	if len(e.Instances) != 5 {
 		failures = append(failures, fmt.Sprintf("expected 5 instances, found %d", len(e.Instances)))
 	}
+	wantImage := info.expectedImage()
+	wantZone := info.expectedZone()
 	seen := map[string]bool{}
 	foundSelf := false
 	for _, i := range e.Instances {
@@ -131,16 +175,16 @@ func validate(e environment, info checkInfo) []string {
 		}
 		seen[i.Name] = true
 		if i.Type != expectedType {
-			failures = append(failures, i.ID+": unexpected instance type")
+			failures = append(failures, i.ID+": unexpected machine type")
 		}
-		if i.AMI != info.AMI || i.AZ != info.AZ {
-			failures = append(failures, i.ID+": unexpected AMI or AZ")
+		if !contestcheck.MatchImageRef(i.Image, i.ImageFamily, wantImage) || i.Zone != wantZone {
+			failures = append(failures, i.ID+": unexpected image or zone")
 		}
 		if i.State != "running" {
 			failures = append(failures, i.ID+": instance is not running")
 		}
-		if i.VolumeCount != 1 || i.VolumeSize != 8 || i.VolumeType != "gp3" {
-			failures = append(failures, i.ID+": expected one 8 GiB gp3 volume")
+		if i.VolumeCount != 1 || i.VolumeSize != 10 || i.VolumeType != "hyperdisk-balanced" {
+			failures = append(failures, i.ID+": expected one 10 GiB hyperdisk-balanced disk")
 		}
 		if i.InterfaceCount != 1 {
 			failures = append(failures, i.ID+": expected one network interface")
@@ -152,85 +196,135 @@ func validate(e environment, info checkInfo) []string {
 	return failures
 }
 
+func resolveEnvcheckImageFamily(ctx context.Context, client *compute.ImagesClient, cache map[string]string, ref string) string {
+	norm := contestcheck.NormalizeImageRef(ref)
+	if fam, ok := cache[norm]; ok {
+		return fam
+	}
+	parts := strings.Split(norm, "/")
+	if len(parts) != 5 || parts[0] != "projects" || parts[2] != "global" || parts[3] != "images" || parts[4] == "" || parts[4] == "family" {
+		cache[norm] = ""
+		return ""
+	}
+	img, err := client.Get(ctx, &computepb.GetImageRequest{
+		Project: parts[1],
+		Image:   parts[4],
+	})
+	if err != nil || img.GetFamily() == "" {
+		cache[norm] = ""
+		return ""
+	}
+	fam := fmt.Sprintf("projects/%s/global/images/family/%s", parts[1], img.GetFamily())
+	cache[norm] = fam
+	return fam
+}
+
 func collect(ctx context.Context) (environment, error) {
 	var e environment
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion("ap-northeast-1"))
+	project, err := metadata.ProjectIDWithContext(ctx)
+	if err != nil {
+		return e, fmt.Errorf("gce project: %w", err)
+	}
+	zone, err := metadata.ZoneWithContext(ctx)
+	if err != nil {
+		return e, fmt.Errorf("gce zone: %w", err)
+	}
+	selfID, err := metadata.InstanceIDWithContext(ctx)
+	if err != nil {
+		return e, fmt.Errorf("gce instance id: %w", err)
+	}
+	selfName, err := metadata.InstanceNameWithContext(ctx)
+	if err != nil {
+		return e, fmt.Errorf("gce instance name: %w", err)
+	}
+	publicIP, err := metadata.ExternalIPWithContext(ctx)
+	if err != nil {
+		return e, fmt.Errorf("gce external ip: %w", err)
+	}
+	e.InstanceID = strings.TrimSpace(selfID)
+	e.PublicIP = strings.TrimSpace(publicIP)
+
+	instancesClient, err := compute.NewInstancesRESTClient(ctx)
 	if err != nil {
 		return e, err
 	}
-	md := imds.NewFromConfig(cfg)
-	identity, err := md.GetInstanceIdentityDocument(ctx, nil)
-	if err != nil {
-		return e, fmt.Errorf("instance identity: %w", err)
-	}
-	e.InstanceID = identity.InstanceID
-	publicIP, err := md.GetMetadata(ctx, &imds.GetMetadataInput{Path: "public-ipv4"})
-	if err != nil {
-		return e, fmt.Errorf("public IPv4: %w", err)
-	}
-	defer publicIP.Content.Close()
-	rawIP, err := io.ReadAll(publicIP.Content)
+	defer instancesClient.Close()
+
+	disksClient, err := compute.NewDisksRESTClient(ctx)
 	if err != nil {
 		return e, err
 	}
-	e.PublicIP = strings.TrimSpace(string(rawIP))
-	cfg.Region = identity.Region
-	client := ec2.NewFromConfig(cfg)
-	self, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{InstanceIds: []string{e.InstanceID}})
+	defer disksClient.Close()
+
+	imagesClient, err := compute.NewImagesRESTClient(ctx)
 	if err != nil {
 		return e, err
 	}
-	if len(self.Reservations) != 1 || len(self.Reservations[0].Instances) != 1 {
-		return e, errors.New("cannot locate reporting instance")
+	defer imagesClient.Close()
+	imageFamilies := map[string]string{}
+
+	self, err := instancesClient.Get(ctx, &computepb.GetInstanceRequest{
+		Project:  project,
+		Zone:     zone,
+		Instance: selfName,
+	})
+	if err != nil {
+		return e, err
 	}
-	vpc := self.Reservations[0].Instances[0].VpcId
-	if vpc == nil {
+	if len(self.GetNetworkInterfaces()) == 0 || self.GetNetworkInterfaces()[0].GetNetwork() == "" {
 		return e, errors.New("reporting instance has no VPC")
 	}
-	zones, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{})
-	if err != nil {
-		return e, err
-	}
-	zoneIDs := map[string]string{}
-	for _, z := range zones.AvailabilityZones {
-		zoneIDs[aws.ToString(z.ZoneName)] = aws.ToString(z.ZoneId)
-	}
-	pages := ec2.NewDescribeInstancesPaginator(client, &ec2.DescribeInstancesInput{Filters: []types.Filter{{Name: aws.String("vpc-id"), Values: []string{*vpc}}}})
-	for pages.HasMorePages() {
-		page, err := pages.NextPage(ctx)
+	vpc := self.GetNetworkInterfaces()[0].GetNetwork()
+
+	it := instancesClient.List(ctx, &computepb.ListInstancesRequest{
+		Project: project,
+		Zone:    zone,
+	})
+	for {
+		v, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
 		if err != nil {
 			return e, err
 		}
-		for _, r := range page.Reservations {
-			for _, v := range r.Instances {
-				if v.State != nil && v.State.Name == types.InstanceStateNameTerminated {
-					continue
-				}
-				i := instance{ID: aws.ToString(v.InstanceId), Type: string(v.InstanceType), AMI: aws.ToString(v.ImageId), VolumeCount: len(v.BlockDeviceMappings), InterfaceCount: len(v.NetworkInterfaces)}
-				for _, tag := range v.Tags {
-					if aws.ToString(tag.Key) == "Name" {
-						i.Name = aws.ToString(tag.Value)
-					}
-				}
-				if v.Placement != nil {
-					i.AZ = zoneIDs[aws.ToString(v.Placement.AvailabilityZone)]
-				}
-				if v.State != nil {
-					i.State = string(v.State.Name)
-				}
-				if len(v.BlockDeviceMappings) == 1 && v.BlockDeviceMappings[0].Ebs != nil {
-					volume, err := client.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{VolumeIds: []string{aws.ToString(v.BlockDeviceMappings[0].Ebs.VolumeId)}})
-					if err != nil {
-						return e, err
-					}
-					if len(volume.Volumes) == 1 {
-						i.VolumeSize = aws.ToInt32(volume.Volumes[0].Size)
-						i.VolumeType = string(volume.Volumes[0].VolumeType)
-					}
-				}
-				e.Instances = append(e.Instances, i)
+		if strings.EqualFold(v.GetStatus(), "TERMINATED") {
+			continue
+		}
+		inVPC := false
+		for _, nic := range v.GetNetworkInterfaces() {
+			if nic.GetNetwork() == vpc {
+				inVPC = true
+				break
 			}
 		}
+		if !inVPC {
+			continue
+		}
+		i := instance{
+			ID:             strconv.FormatUint(v.GetId(), 10),
+			Name:           v.GetName(),
+			Type:           shortName(v.GetMachineType()),
+			Zone:           shortName(v.GetZone()),
+			State:          normalizeState(v.GetStatus()),
+			VolumeCount:    len(v.GetDisks()),
+			InterfaceCount: len(v.GetNetworkInterfaces()),
+		}
+		if len(v.GetDisks()) == 1 {
+			disk, err := disksClient.Get(ctx, &computepb.GetDiskRequest{
+				Project: project,
+				Zone:    zone,
+				Disk:    shortName(v.GetDisks()[0].GetSource()),
+			})
+			if err != nil {
+				return e, err
+			}
+			i.Image = contestcheck.NormalizeImageRef(disk.GetSourceImage())
+			i.ImageFamily = resolveEnvcheckImageFamily(ctx, imagesClient, imageFamilies, i.Image)
+			i.VolumeSize = disk.GetSizeGb()
+			i.VolumeType = shortName(disk.GetType())
+		}
+		e.Instances = append(e.Instances, i)
 	}
 	return e, nil
 }
@@ -255,7 +349,7 @@ func run(ctx context.Context, name string) error {
 	}
 	e, err := collect(ctx)
 	if err != nil {
-		return fmt.Errorf("AWS environment: %w", err)
+		return fmt.Errorf("GCP environment: %w", err)
 	}
 	failures := validate(e, info)
 	raw, err := json.Marshal(e)
@@ -275,6 +369,7 @@ func run(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
 func main() {
 	name := "test-ssh"
 	if len(os.Args) == 2 && os.Args[1] == "boot" {

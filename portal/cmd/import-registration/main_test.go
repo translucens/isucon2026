@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -19,23 +20,16 @@ func TestRehearsalDatabaseName(t *testing.T) {
 	}
 }
 
-func TestReadPrivateS3Snapshot(t *testing.T) {
-	t.Setenv("AWS_ACCESS_KEY_ID", "test-access-key")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret-key")
-	t.Setenv("AWS_SESSION_TOKEN", "")
-	t.Setenv("AWS_REGION", "ap-northeast-1")
+func TestReadPrivateGCSSnapshot(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/private-bucket/rehearsal/fixture/snapshot.json" {
+		if r.Method != "GET" || !strings.Contains(r.URL.Path, "private-bucket") || !strings.Contains(r.URL.Path, "rehearsal/fixture/snapshot.json") {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-		if r.Header.Get("Authorization") == "" {
-			t.Error("S3 request was not signed")
 		}
 		io.WriteString(w, `{"version":1}`)
 	}))
 	defer server.Close()
-	t.Setenv("AWS_ENDPOINT_URL_S3", server.URL)
-	r, err := openSnapshot(context.Background(), "s3://private-bucket/rehearsal/fixture/snapshot.json")
+	t.Setenv("STORAGE_EMULATOR_HOST", strings.TrimPrefix(server.URL, "http://"))
+	r, err := openSnapshot(context.Background(), "gs://private-bucket/rehearsal/fixture/snapshot.json")
 	if err != nil {
 		t.Fatal(err)
 	}

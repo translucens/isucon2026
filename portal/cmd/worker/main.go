@@ -24,7 +24,7 @@ func main() {
 }
 
 func run() error {
-	syncProject := flag.String("sync-instances", "", "Synchronize tagged EC2 instances for this project once, then exit")
+	syncProject := flag.String("sync-instances", "", "Synchronize labeled GCE instances for this project once, then exit")
 	trialTeams := flag.String("create-trial-teams", "", "Comma-separated trial team IDs to create before one-shot sync")
 	flag.Parse()
 	if *trialTeams != "" && *syncProject == "" {
@@ -56,7 +56,7 @@ func run() error {
 		if err := a.Jobs.SyncContestantInstances(ctx, *syncProject); err != nil {
 			return err
 		}
-		slog.Info("EC2 instance synchronization completed", "project", *syncProject)
+		slog.Info("GCE instance synchronization completed", "project", *syncProject)
 		return nil
 	}
 	queue := &job.DBQueue{DB: a.DB}

@@ -40,7 +40,7 @@ const (
 	runningStatus = 4 // ContestantInstance.RUNNING
 )
 
-// blockCommand is the command the Router UserData in contest.yaml.tmpl runs.
+// blockCommand is the command the Router user-data in contest.tf.tmpl runs.
 const blockCommand = `sudo sh -c 'mkdir -p /etc/isucon && printf "%s\n" "table inet isucon_data_proxy_block" "delete table inet isucon_data_proxy_block" "table inet isucon_data_proxy_block {" "  chain input {" "    type filter hook input priority filter; policy accept;" "    ip daddr 192.168.10.10 tcp dport { 8080, 443 } counter drop" "  }" "}" >/etc/isucon/data-proxy-block.nft && printf "%s\n" "[Unit]" "Description=Drop HTTP(S) to the Router data interface" "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/usr/sbin/nft -f /etc/isucon/data-proxy-block.nft" "[Install]" "WantedBy=multi-user.target" >/etc/systemd/system/isucon-data-proxy-block.service && systemctl daemon-reload && systemctl enable isucon-data-proxy-block.service && systemctl restart isucon-data-proxy-block.service && nft list table inet isucon_data_proxy_block'`
 
 // nftRules and unitFile are the files blockCommand writes.
@@ -75,7 +75,7 @@ const expectedTable = "table inet isucon_data_proxy_block {\n" +
 const inspectScript = `set -u
 b64() { base64 -w0; }
 sum() { [ -f "$1" ] && sha256sum "$1" | cut -d' ' -f1; }
-echo "instance_id=$(cat /var/lib/cloud/data/instance-id 2>/dev/null)"
+echo "instance_id=$(curl -sf --max-time 3 -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/id || cat /var/lib/cloud/data/instance-id 2>/dev/null)"
 echo "registration=$([ -f /etc/isucon/registration.json ] && echo yes)"
 echo "data_ip=$(ip -4 -o addr show | grep -q ' 192.168.10.10/' && echo yes)"
 echo "nft_file=$(sum /etc/isucon/data-proxy-block.nft)"
@@ -117,7 +117,7 @@ func main() {
 	var o options
 	flag.StringVar(&o.targets, "targets", "", "TSV written by list-targets.sh")
 	flag.StringVar(&o.jump, "jump", "", "comma-separated asia server addresses to use instead of -targets")
-	flag.StringVar(&o.keySecret, "key-secret", "portal-production/admin-ssh-key", "Secrets Manager secret holding the isuadmin private key")
+	flag.StringVar(&o.keySecret, "key-secret", "portal-production-admin-ssh-key", "Google Secret Manager secret holding the isuadmin private key")
 	flag.StringVar(&o.key, "key", "", "isuadmin private key file, instead of -key-secret")
 	flag.StringVar(&o.state, "state", "router-data-proxy-block-state", "directory for known_hosts and results.jsonl")
 	flag.StringVar(&o.teams, "teams", "", "comma-separated team IDs to process (default: every target)")
@@ -366,7 +366,11 @@ func sshConfig(targets []target, key, knownHosts string) string {
 }
 
 func fetchKey(ctx context.Context, secret, dir string) (string, error) {
-	cmd := exec.CommandContext(ctx, "aws", "secretsmanager", "get-secret-value", "--secret-id", secret, "--query", "SecretString", "--output", "text")
+	args := []string{"secrets", "versions", "access", "latest", "--secret", secret}
+	if project := os.Getenv("GCP_PROJECT"); project != "" {
+		args = append(args, "--project", project)
+	}
+	cmd := exec.CommandContext(ctx, "gcloud", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

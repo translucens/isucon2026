@@ -7,22 +7,22 @@ import (
 	"testing"
 )
 
-func TestRouterInstanceConnectRestriction(t *testing.T) {
+func TestRouterGuestAgentAndOSLoginRestriction(t *testing.T) {
 	for _, tc := range []struct {
-		name, pkg, ssh string
-		packageErr     error
+		name, cfg, ssh string
+		cfgErr         error
 		wantOK         bool
 	}{
-		{"removed", "dpkg-query: no packages found matching ec2-instance-connect", "authorizedkeyscommand none\n", errors.New("exit 1"), true},
-		{"reinstalled", "installed", "authorizedkeyscommand none\n", nil, false},
-		{"unpacked", "unpacked", "authorizedkeyscommand none\n", nil, false},
-		{"hook restored", "not-installed", "authorizedkeyscommand /usr/share/ec2-instance-connect/eic_run_authorized_keys\n", nil, false},
-		{"cannot inspect", "", "authorizedkeyscommand none\n", errors.New("missing executable"), false},
+		{"locked down", "[Accounts]\ndeprovision_remove = false\n\n[Daemons]\naccounts_daemon = false\n", "authorizedkeyscommand none\n", nil, true},
+		{"accounts daemon enabled", "[Daemons]\naccounts_daemon = true\n", "authorizedkeyscommand none\n", nil, false},
+		{"missing daemons section", "[Accounts]\ndeprovision_remove = false\n", "authorizedkeyscommand none\n", nil, false},
+		{"oslogin hook enabled", "[Daemons]\naccounts_daemon = false\n", "authorizedkeyscommand /usr/bin/google_authorized_keys\n", nil, false},
+		{"missing config file", "", "authorizedkeyscommand none\n", errors.New("not found"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := func(_ context.Context, name string, args ...string) ([]byte, error) {
-				if name == "dpkg-query" {
-					return []byte(tc.pkg), tc.packageErr
+				if name == "cat" {
+					return []byte(tc.cfg), tc.cfgErr
 				}
 				return []byte(tc.ssh), nil
 			}

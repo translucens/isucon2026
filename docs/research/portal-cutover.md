@@ -51,31 +51,30 @@ DNSの変更前に、旧レコードの種別、値、設定TTL、AAAAの有無�
 リゾルバが返す残存TTLと、設定されているTTLを区別してください。
 DNSの変更は担当者の判断で行います。
 
-外部DNSからALBへ向ける場合、サブドメインにはCNAME、またはプロバイダーが対応するALIASを使います。
-ALBの解決IPを固定Aレコードとして登録しません。
-CNAMEを使う場合、同じ名前のAレコードと共存させません。
-ALIASではCNAME応答がなくても正常なので、管理API上の転送先とA/AAAAの解決結果を確認します。
+外部DNSから Global External Application Load Balancer へ向ける場合、対象レコードを Terraform の `load_balancer_ip` へ向けます（Cloud DNS を使う場合は `dns_management = "cloud_dns"` で管理します）。
+CNAME を使う場合、同じ名前のAレコードと共存させません。
+ALIAS や外部転送を使う場合も、管理API上の転送先とA/AAAAの解決結果を確認します。
 
 権威DNS、外部リゾルバ、通常のHTTPS接続を確認します。
 切替後も利用者側に旧レコードのキャッシュが残るため、旧側の書き込み停止を維持します。
 切替前の接続先上書きによるHTTPS検証と、公開DNS経由の検証は区別して記録します。
 
-新側への到達を確認してから、Pulumiの `standby=false` と `environment.ISUXPORTAL_ADMIN_ONLY="0"` を適用します。
-環境変数全体を置き換えず、既存のOAuth設定などを保持します。
-プレビューで対象差分を確認し、無関係なDB変更などを同時に適用しません。
-Pulumiが生成した配布設定を使い、ecspressoで各サービスを反映します。
+新側への到達を確認してから、対象 `.tfvars` で `standby = false` と `environment.ISUXPORTAL_ADMIN_ONLY = "0"` を設定し、Terraform を適用します。
+環境変数全体を置き換えず、既存のOAuth設定や Secret Manager 参照（`secret_keys`）を保持します。
+`terraform plan` で対象差分を確認し、無関係な Cloud SQL / Memorystore の変更などを同時に適用しません。
+Terraform が更新した `infra.json`（MIG 構成を含む）と対象イメージの digest を使い、`portal/deploy/deploy.sh` で `migrate`、Cloud Run (`portal`)、GCE COS MIG (`worker`, `notifyloop`, `bot`) へ反映します。
 `notifyloop` は公開URLへアクセスするため、DNS切替確認後に起動します。
 
-通常稼働ではポータル2タスク、Workerとnotifyloop各1タスクです。
-Botは `enableBot=true` の場合に1タスクで稼働します。
-タスクの起動だけでなく、デプロイ完了、ALBヘルス、ログ、公開画面、実OAuth、チーム所属、必要な保存操作を確認します。
+通常稼働では Cloud Run の `portal`（`portal_desired_count = 2` 以上）、GCE COS MIG の `worker` と `notifyloop` 各1台です。
+Botは `enable_bot = true` の場合に1台で稼働します。
+サービスの起動だけでなく、デプロイ完了、ロードバランサーのヘルス、Cloud Logging、公開画面、実OAuth、チーム所属、必要な保存操作を確認します。
 envcheckのテンプレート静的検証と、実起動、SSH、結果callbackの確認は別の検証です。
 
 ## 切り戻し
 
-切り戻し時は新側を管理者限定にし、`standby=true`、`enableBot=false`、`enableBotInStandby=false` を設定してecspressoで反映します。
+切り戻し時は新側を管理者限定（`environment.ISUXPORTAL_ADMIN_ONLY = "1"`）にし、`standby = true`、`enable_bot = false`、`enable_bot_in_standby = false` を設定して Terraform を適用し、`portal/deploy/deploy.sh` で反映します。
 `standby` だけでは先行起動中のBotは止まりません。
-管理者限定でもchecker認証のenvcheck callbackなどは受け付けるため、全書き込みを止める場合は入口の遮断またはportalタスクの停止も必要です。
+管理者限定でもchecker認証のenvcheck callbackなどは受け付けるため、全書き込みを止める場合は入口の遮断（Cloud Armor 等）または Cloud Run / MIG の停止も必要です。
 新旧DB、ログ、キュー、サポート履歴を保全し、RedisのflushやDB削除は行いません。
 
 新側の変更が保全済みのテストデータだけなら、旧側にそのデータがないことを確認したうえで、保存済みDNS設定へ戻して旧側を再開します。

@@ -30,3 +30,20 @@ class EntrypointTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             self.assertEqual(path.read_text(), "test-private-key\n")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_runs_without_ssh_key_in_environment(self):
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k != "ISUXPORTAL_ADMIN_SSH_PRIVATE_KEY"
+        }
+        result = subprocess.run(
+            ["sh", str(ENTRYPOINT), "sh", "-c", "true"],
+            env=env,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

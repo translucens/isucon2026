@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure the second ENI before starting the contest Router."""
+"""Configure the second GCE NIC (data0) before starting the contest Router."""
 
 import json
 from pathlib import Path
@@ -10,16 +10,14 @@ from register import metadata
 
 
 def configure(get):
-    data_mac = next(
-        mac.rstrip("/")
-        for mac in get("network/interfaces/macs/").splitlines()
-        if get("network/interfaces/macs/" + mac + "device-number") == "1"
-    )
+    data_mac = get("instance/network-interfaces/1/mac").strip()
+    if not data_mac:
+        raise RuntimeError("secondary NIC MAC address is not available")
     data = {
         "match": {"macaddress": data_mac},
         "set-name": "data0",
         "dhcp4": False,
-        "mtu": 9001,
+        "mtu": 8896,
         "addresses": ["192.168.10.10/24"],
         "routes": [
             {"to": f"192.168.{n}.0/24", "via": "192.168.10.1"} for n in range(1, 5)

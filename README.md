@@ -11,102 +11,89 @@ ISUReal は、asia、europe、america の3地域で写真を共有する SNS で
 地域間の遅延と帯域は Router が再現します。
 初期状態の DB は asia の db1 です。
 
-| ホスト | 役割 | InstanceType |
+| ホスト | 役割 | マシンタイプ |
 |---|---|---|
-| app1 | asia のアプリケーションサーバー | c5.large (2vCPU, 4GiB Mem) |
-| app2 | europe のアプリケーションサーバー | c7i.large (2vCPU, 4GiB Mem) |
-| app3 | america のアプリケーションサーバー | c7i.large (2vCPU, 4GiB Mem) |
-| db1 | asia の DB サーバー | c5.large (2vCPU, 4GiB Mem) |
-| Router | 地域間の通信制御とベンチマーカーの入口 | c6in.large (2vCPU, 4GiB Mem) |
+| app1 | asia のアプリケーションサーバー | c4-highcpu-2 (2vCPU, 4GiB Mem) |
+| app2 | europe のアプリケーションサーバー | c4-highcpu-2 (2vCPU, 4GiB Mem) |
+| app3 | america のアプリケーションサーバー | c4-highcpu-2 (2vCPU, 4GiB Mem) |
+| db1 | asia の DB サーバー | c4-highcpu-2 (2vCPU, 4GiB Mem) |
+| Router | 地域間の通信制御とベンチマーカーの入口 | c4-highcpu-2 (2vCPU, 4GiB Mem) |
 
-- ボリューム: gp3、アプリケーションサーバーと DB サーバーは 60GB、Router は 20GB
+- ボリューム: Hyperdisk Balanced (`hyperdisk-balanced`)、アプリケーションサーバーと DB サーバーは 60GB、Router は 20GB
   - db1 は 6,000 IOPS、200 MiB/s
-- ベンチマーカー: ECS Fargate (4vCPU, 8GiB Mem)
+- ベンチマーカー: GCE (Container-Optimized OS, `c4-highcpu-4`: 4vCPU, 8GiB Mem) / Cloud Run Jobs (4vCPU, 8GiB Mem)
 
-初期実装は Go、Ruby、Rust、Python、PHP、Perl、Node.js です。
+初期実装は Go です。
 
-## AWS 上での過去問環境の構築方法
+## Google Cloud 上での過去問環境の構築方法
 
-AMI は提供していません。
-Packer と Ansible で AMI を作成し、Pulumi で環境を構築してください。
+GCE イメージは提供していません。
+Packer と Ansible で GCE イメージを作成し、専用の GCP プロジェクトに Terraform で環境を構築してください。
 
 必要なツールとバージョンは [mise.toml](mise.toml) に記録しています。
-Pulumi は [provisioning/aws/mise.toml](provisioning/aws/mise.toml) で指定しています。
-AWS の認証情報を設定してから実行してください。
+`gcloud auth login` および `gcloud auth application-default login` で Google Cloud の認証情報を設定してから実行してください。
 
-### AMI のビルド
+### GCE イメージのビルド
 
 リポジトリルートで以下を実行します。
-問題サーバー（app1〜3 と db1 で共用）と Router の2種類の AMI を作成します。
+問題サーバー（app1〜3 と db1 で共用）と Router の2種類の GCE イメージを作成します。
 
 ```sh
-make ami                          # 両方
-make ami ROLE=problem-server      # 問題サーバーのみ
-make ami ROLE=router              # Router のみ
+make image GCP_PROJECT=<PROJECT_ID>                          # 両方
+make image ROLE=problem-server GCP_PROJECT=<PROJECT_ID>      # 問題サーバーのみ
+make image ROLE=router GCP_PROJECT=<PROJECT_ID>              # Router のみ
 ```
 
-問題サーバーの AMI には本番規模の初期データ（DB で約 18GB）を投入するため、ビルドに 45 分ほどかかります。
-ビルド用インスタンスは c6i.2xlarge、ディスクは 60GB です。
-すべての言語の初期実装をビルドするため、必要に応じて下記の[対象言語の絞り込み](#対象言語の絞り込み)も確認してください。
+問題サーバーのイメージには本番規模の初期データ（DB で約 18GB）を投入するため、ビルドに 45 分ほどかかります。
+ビルド用マシンタイプは `problem-server` が `c4-highcpu-8`（ディスク 60GB）、`router` が `c4-highcpu-4`（ディスク 20GB）で、どちらも `hyperdisk-balanced` を使用します。
 
-### Pulumi による環境の構築
+### Terraform による環境の構築
 
-Pulumi の backend と stack は各自で用意してください。
-`provisioning/aws/mise.toml` の `PULUMI_BACKEND_URL` を使用する backend に変更し、`pulumi stack init` で stack を作成します。
-stack の設定は `pulumi config set` で `Pulumi.<stack>.yaml` に書き込まれます。
+`provisioning/gcp/terraform.tfvars.example` を `provisioning/gcp/terraform.tfvars` にコピーし、専用の GCP プロジェクト ID や `client_cidrs` を設定してください（`*.tfvars` は git 管理対象外です）。
 
 ```sh
-make aws-infra-install
+cp provisioning/gcp/terraform.tfvars.example provisioning/gcp/terraform.tfvars
+# project_id = "<PROJECT_ID>" と client_cidrs = ["203.0.113.10/32"] などを編集
 
-cd provisioning/aws
-pulumi stack init mystack
-pulumi config set aws:region ap-northeast-1
-pulumi config set --path 'clientCidrs[0]' 203.0.113.10/32   # 手元の IP アドレス
-cd ../..
-
-make aws-infra-preview STACK=mystack
-make aws-infra-up STACK=mystack
+make gcp-infra-init
+make gcp-infra-plan TFVARS=provisioning/gcp/terraform.tfvars
+make gcp-infra-apply TFVARS=provisioning/gcp/terraform.tfvars
 ```
 
-指定がなければ、タグが一致する最新の AMI を使用します。
+イメージを指定しない場合は、`isucon2026-problem-server` / `isucon2026-router` ファミリーの最新イメージを使用します。
 TLS 証明書を指定しない場合は自己署名証明書を生成します。
 その他の設定項目は [provisioning/README.md](provisioning/README.md) を参照してください。
 
 使い終わったら環境を削除してください。
-AMI と EBS スナップショットは自動では削除されません。
+Packer で作成した GCE イメージは自動では削除されません。
 
 ```sh
-make aws-infra-destroy STACK=mystack
+make gcp-infra-destroy TFVARS=provisioning/gcp/terraform.tfvars
 ```
 
 ### 構築時の注意事項
 
-- 1チームで 10 vCPU を使用します。オンデマンドの標準インスタンスの vCPU 上限（`L-1216C47A`）に注意してください
-- Router の `TCP/443` と `TCP/8080` は `clientCidrs` からのみ受け付けます。手元の IP アドレスが変わったら設定し直してください
-- SSH は公開していません。SSM Session Manager または EC2 Instance Connect Endpoint で接続してください
+- 1チームで 10 vCPU (`c4-highcpu-2` × 5) を使用します。GCP プロジェクトの Compute Engine vCPU クォータ（`C4_CPUS`）に注意してください
+- Router の `TCP/443` と `TCP/8080` は `client_cidrs` からのみ受け付けます。手元の IP アドレスが変わったら設定し直してください
+- SSH はインターネットに公開していません。Cloud IAP 経由で接続してください
   ```sh
-  aws ec2-instance-connect ssh --instance-id i-xxxxxxxx --connection-type eice
+  gcloud compute ssh isucon2026-team1-app1 --project <PROJECT_ID> --zone asia-northeast1-a --tunnel-through-iap
   ```
   - 接続後は `sudo su - isucon` で `isucon` ユーザーに切り替えてください
-- Router の IP アドレスとホスト名は `pulumi stack output teamOutputs` で確認できます
+- Router の IP アドレスとホスト名は `terraform -chdir=provisioning/gcp output team_outputs` で確認できます
 
-## Ansible による AMI の構成
+## Ansible によるイメージの構成
 
-AMI の中身は [provisioning/ansible](provisioning/ansible/README.md) の Ansible で構成します。
-`make ami` から Packer 経由で実行されます。
+GCE イメージの中身は [provisioning/ansible](provisioning/ansible/README.md) の Ansible で構成します。
+`make image` から Packer（`googlecompute` ビルダー）経由で実行されます。
 
 | playbook | 内容 |
 |---|---|
-| `prepare.yml` | 手元で webapp、frontend、datagen、Router などをビルドする |
-| `problem-server.yml` | 問題サーバー（app1〜3 と db1）の言語環境、PostgreSQL、nginx、webapp を構成し、初期データを投入する |
+| `prepare.yml` | 手元で webapp（Go）、frontend、datagen、Router などをビルドする |
+| `problem-server.yml` | 問題サーバー（app1〜3 と db1）の Go 環境、PostgreSQL、nginx、webapp を構成し、初期データを投入する |
 | `router.yml` | Router と HAProxy を構成する |
 
-チームごとに異なる設定（地域、DB の接続先、起動するサービス、Router の設定）は Pulumi の user-data が起動時に設定します。
-
-### 対象言語の絞り込み
-
-デフォルトでは、初期状態に含まれるすべての言語環境をビルドするため、時間がかかります。
-`provisioning/ansible/problem-server.yml` の言語のロールと、`provisioning/ansible/roles/webapp/tasks/main.yml` の該当する言語のタスクをコメントアウトすることで、ビルド時間を短縮できます。
+チームごとに異なる設定（地域、DB の接続先、起動するサービス、Router の設定、NIC 設定）は Terraform の cloud-init / startup script が起動時に設定します。
 
 ## ベンチマーカーの実行
 
@@ -114,7 +101,7 @@ AMI の中身は [provisioning/ansible](provisioning/ansible/README.md) の Ansi
 ベンチマーカーは開始時に対象アプリケーションのデータを初期化します。
 
 ```sh
-make aws-benchmark STACK=mystack TEAM=1
+make gcp-benchmark TEAM=1
 ```
 
 Router のアドレスを直接指定する場合は、以下のように実行します。
@@ -123,7 +110,7 @@ Router のアドレスを直接指定する場合は、以下のように実行�
 go -C bench run . -target "http://ROUTER_IP:8080" -host "APP_HOSTNAME" -scale large
 ```
 
-`-scale` は AMI に投入した初期データの規模（本番は `large`）に合わせてください。
+`-scale` はイメージに投入した初期データの規模（本番は `large`）に合わせてください。
 写真データ、負荷や検証のオプションは [bench/README.md](bench/README.md) を参照してください。
 
 ## 初期データ
@@ -139,7 +126,7 @@ make datagen
 
 ## docker compose での環境構築
 
-作問時に利用した docker compose で、3地域のアプリケーション、DB、Router を手元に構築できます。
+作問時に利用した docker compose で、3地域のアプリケーション（Go 初期実装）、DB、Router を手元に構築できます。
 ただし、スペックなどは競技環境と異なります。
 地域間の遅延は Router が再現します（既定 100ms）。
 
@@ -150,13 +137,6 @@ make datagen
 ```sh
 go -C webapp/datagen run .
 docker compose up -d --build --wait
-```
-
-初期実装は既定で Go です。
-`ISUREAL_WEBAPP_LANGUAGE` で他の言語に切り替えられます。
-
-```sh
-ISUREAL_WEBAPP_LANGUAGE=ruby docker compose up -d --build --wait
 ```
 
 停止するときは `docker compose down`、DB を初期状態に戻すときは `docker compose down -v` を実行します。

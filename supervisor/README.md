@@ -29,14 +29,14 @@ make -C supervisor docker-build
 ポータルから走る Supervisor には走行ごとに URL を渡す仕組みがないため、アーカイブをイメージに同梱します。
 
 ```bash
-make supervisor-photos   # S3 の assets/merged.zip を var/photos/merged.zip に取る
+make supervisor-photos   # GCS の assets/merged.zip を var/photos/merged.zip に取る
 docker build --platform linux/amd64 --build-arg PHOTOS=archive -f supervisor/Dockerfile -t isucon2026-supervisor:photos .
 ```
 
 `PHOTOS=archive` で `var/photos/merged.zip` を `/opt/isucon/photos/merged.zip` に入れます。
-既定の `PHOTOS=none` では同梱しないので、アーカイブがなくてもビルドできます（bench-runner はこちらを使い、走行ごとに署名付き URL を渡します）。
-同梱したイメージでは、タスク定義の環境変数 `ISUXBENCH_IMAGES=/opt/isucon/photos/merged.zip` を supervisor に与えると、子プロセスのベンチがそれを読みます（Pulumi の `benchmarkImages`）。
-ECR への push まで行うには、リポジトリルートで `make supervisor-image` を使います（[Supervisor構築手順](../provisioning/aws/supervisor/README.md)）。
+既定の `PHOTOS=none` では同梱しないので、アーカイブがなくてもビルドできます（bench-runner はこちらを使い、走行ごとに署名付き URL または GCS パスを渡します）。
+同梱したイメージでは、コンテナの環境変数 `ISUXBENCH_IMAGES=/opt/isucon/photos/merged.zip` を supervisor に与えると、子プロセスのベンチがそれを読みます（Terraform の `benchmark_images`）。
+Artifact Registry への push まで行うには、リポジトリルートで `make supervisor-image`（または `./provisioning/gcp/supervisor/image.sh`）を使います（[Supervisor構築手順](../provisioning/gcp/supervisor/README.md)）。
 
 ## ホストでビルドする
 
@@ -116,7 +116,7 @@ supervisor/target/release/isuxportal-supervisor \
 150秒はベンチの全体上限120秒を含む開発用の初期値です。
 本番の時間予算は実測して確定してください。
 HTTPS の証明書検証は有効で、Docker イメージは CA 証明書を含みます。
-supervisor の環境変数は子プロセスのベンチにそのまま渡るので、ベンチの `ISUXBENCH_IMAGES`（写真のアーカイブ）などもタスク定義の環境変数で与えられます。
+supervisor の環境変数は子プロセスのベンチにそのまま渡るので、ベンチの `ISUXBENCH_IMAGES`（写真のアーカイブ）などもコンテナの環境変数で与えられます。
 
 ## 検証と残タスク
 
@@ -137,6 +137,6 @@ HTTP の相手はテスト用サーバーで、実ポータルの DB やラン�
 - ログのローテーションと保存期限は外部で設定する必要があります。
 - `--only-post-validation` はベンチ側で未実装です。対象を初期化せず失敗を報告します。
 
-## 試し解き用AWS環境
+## GCP 環境（Terraform）
 
-ISUCON14のFargate設定を参考にしたチーム専用のIaCは、[Supervisor構築手順](../provisioning/aws/supervisor/README.md)を参照してください。
+GCE Regional MIG（Container-Optimized OS）と Artifact Registry による Supervisor 構築手順は、[Supervisor構築手順](../provisioning/gcp/supervisor/README.md)を参照してください。

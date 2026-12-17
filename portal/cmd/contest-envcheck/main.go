@@ -1,4 +1,4 @@
-// contest-envcheck is the protected post-contest checker installed in both AMIs.
+// contest-envcheck is the protected post-contest checker installed in both GCE images.
 package main
 
 import (
@@ -39,9 +39,10 @@ func main() {
 		os.Exit(1)
 	}
 }
+
 func run(ctx context.Context, record bool, path string) error {
 	r := report{Name: "post-contest", Message: "environment check failed"}
-	current, err := contestcheck.CollectAWS(ctx)
+	current, err := contestcheck.CollectGCP(ctx)
 	if err == nil {
 		for _, i := range current.Instances {
 			if i.ID == current.Self && i.Number == 5 {
@@ -114,8 +115,9 @@ func run(ctx context.Context, record bool, path string) error {
 	if err := os.WriteFile(stateDir+"/result.json", body, 0600); err != nil {
 		return err
 	}
-	// CloudFormation supplies these credentials. Pulumi environments can be
-	// inspected through the command result without installing portal credentials.
+	// Participant Terraform supplies these credentials. Committee-provisioned
+	// environments can be inspected through the command result without installing
+	// portal credentials.
 	credsBody, readErr := os.ReadFile("/etc/isucon/registration.json")
 	if readErr == nil {
 		var creds struct {
@@ -153,7 +155,7 @@ func run(ctx context.Context, record bool, path string) error {
 	return nil
 }
 
-// Provisioning writes the expected AMIs/types from its declarative configuration.
+// Provisioning writes the expected images/types from its declarative configuration.
 // The collected snapshot records resource IDs and additional immutable settings.
 func verifyInitial(s contestcheck.Snapshot) error {
 	body, err := os.ReadFile("/etc/isucon/envcheck.json")
@@ -162,28 +164,41 @@ func verifyInitial(s contestcheck.Snapshot) error {
 	}
 	return verifyExpected(s, body)
 }
+
 func verifyExpected(s contestcheck.Snapshot, body []byte) error {
 	if failures := contestcheck.Topology(s); len(failures) > 0 {
 		return fmt.Errorf("invalid initial topology: %s", strings.Join(failures, "; "))
 	}
 	var cfg struct {
-		ServiceAMI string   `json:"service_ami"`
-		RouterAMI  string   `json:"router_ami"`
-		Types      []string `json:"types"`
+		ServiceImage string   `json:"service_image"`
+		RouterImage  string   `json:"router_image"`
+		ServiceAMI   string   `json:"service_ami"`
+		RouterAMI    string   `json:"router_ami"`
+		Types        []string `json:"types"`
 	}
 	if err := json.Unmarshal(body, &cfg); err != nil {
 		return err
 	}
-	if cfg.ServiceAMI == "" || cfg.RouterAMI == "" || len(cfg.Types) != 5 {
+	serviceImage := cfg.ServiceImage
+	if serviceImage == "" {
+		serviceImage = cfg.ServiceAMI
+	}
+	routerImage := cfg.RouterImage
+	if routerImage == "" {
+		routerImage = cfg.RouterAMI
+	}
+	if serviceImage == "" || routerImage == "" || len(cfg.Types) != 5 {
 		return fmt.Errorf("incomplete expected environment configuration")
 	}
+	serviceImage = contestcheck.NormalizeImageRef(serviceImage)
+	routerImage = contestcheck.NormalizeImageRef(routerImage)
 	for _, i := range s.Instances {
-		ami := cfg.ServiceAMI
+		expectedImage := serviceImage
 		if i.Number == 5 {
-			ami = cfg.RouterAMI
+			expectedImage = routerImage
 		}
-		if i.AMI != ami || i.Type != cfg.Types[i.Number-1] {
-			return fmt.Errorf("instance %d does not match provisioning AMI/type", i.Number)
+		if !contestcheck.MatchImageRef(i.AMI, i.ImageFamily, expectedImage) || i.Type != cfg.Types[i.Number-1] {
+			return fmt.Errorf("instance %d does not match provisioning image/type", i.Number)
 		}
 	}
 	return nil

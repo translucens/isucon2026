@@ -25,9 +25,9 @@ test("envcheck instructions describe resources without instance details", () => 
   const html = renderToStaticMarkup(component.render());
   assert.match(
     html,
-    /このテンプレートではEC2 インスタンス、VPC、インターネットゲートウェイ、セキュリティグループ、また Availability Zone 情報取得に利用する Lambda 関数を作成します。/,
+    /このテンプレートでは Compute Engine インスタンス、VPC ネットワーク、サブネット、ファイアウォールルール、静的外部 IP、および環境情報の取得に利用するサービスアカウントを作成します。/,
   );
-  assert.doesNotMatch(html, /本番と同じ|c7i\.large|c6in\.large|5台|isucon2026-envcheck-|無料利用枠/);
+  assert.doesNotMatch(html, /本番と同じ|c4-highcpu-2|c7i\.large|c6in\.large|5台|isucon2026-envcheck-|無料利用枠/);
 });
 
 test("DONE returned by the API stops envcheck progress polling", async () => {

@@ -17,16 +17,23 @@ func TestSSHKeyBootstrap(t *testing.T) {
 	for _, kind := range []string{"test", "contest"} {
 		for _, mode := range []string{"http", "empty", "invalid", "mixed", "retry", "valid"} {
 			t.Run(kind+"/"+mode, func(t *testing.T) {
-				cfg := &config.Config{IsuconAdminSSHKeyPath: adminKey(t), PublicURLHost: "portal.example.invalid", TestAMIID: "ami-test", ContestAMIID: "ami-test", CheckerSecret: []byte("test")}
+				cfg := &config.Config{
+					IsuconAdminSSHKeyPath: adminKey(t),
+					PublicURLHost:         "portal.example.invalid",
+					TestImage:             "projects/isucon2026/global/images/envcheck",
+					ContestImage:          "projects/isucon2026/global/images/service",
+					RouterImage:           "projects/isucon2026/global/images/router",
+					CheckerSecret:         []byte("test"),
+				}
 				render := TestTemplate
 				if kind == "contest" {
 					render = ContestTemplate
 				}
-				document, err := render(cfg, 1, "test-zone", time.Now())
+				document, err := render(cfg, 1, "asia-northeast1-a", time.Now())
 				if err != nil {
 					t.Fatal(err)
 				}
-				rest := strings.SplitN(document, "          runcmd:\n", 2)
+				rest := strings.SplitN(document, "      runcmd:\n", 2)
 				if len(rest) != 2 {
 					t.Fatal("missing runcmd")
 				}
@@ -34,10 +41,10 @@ func TestSSHKeyBootstrap(t *testing.T) {
 				var command string
 				if strings.TrimSpace(lines[0]) == "- |" {
 					for _, line := range lines[1:] {
-						if !strings.HasPrefix(line, "              ") {
+						if !strings.HasPrefix(line, "          ") {
 							break
 						}
-						command += strings.TrimPrefix(line, "              ") + "\n"
+						command += strings.TrimPrefix(line, "          ") + "\n"
 					}
 				} else {
 					command = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(lines[0]), "- '"), "'")

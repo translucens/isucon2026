@@ -61,6 +61,6 @@ func TestEnvCheckProgressHTTP(t *testing.T) {
 	}
 	post(1, "test-ssh", false)
 	assertStatus(pb.EnvCheckStatus_CREATED_INSTANCE, 5)
-	p.Cfg.TestAMIID = ""
+	p.Cfg.TestImage = ""
 	assertStatus(pb.EnvCheckStatus_PREPARING, 0)
 }

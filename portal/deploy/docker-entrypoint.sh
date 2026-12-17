@@ -1,9 +1,9 @@
 #!/bin/sh
-# 第 1 引数でサービスを選ぶ: portal（既定）/ worker / bot / notifyloop。
+# 第 1 引数でサービスを選ぶ: portal（既定）/ worker / bot / notifyloop / migrate / import-registration / router-data-proxy-block。
 # それ以外はそのままコマンドとして実行する（デバッグ用に sh などを起動できる）。
 set -eu
 
-# ECS injects this secret into portal and worker. Template generation and SSH use the file.
+# Cloud Run / GCE COS injects this secret into portal and worker. Template generation and SSH use the file.
 if [ -n "${ISUXPORTAL_ADMIN_SSH_PRIVATE_KEY:-}" ]; then
   umask 077
   export ISUXPORTAL_ISUCON_ADMIN_SSH_PRIVATE_KEY_PATH="${ISUXPORTAL_ISUCON_ADMIN_SSH_PRIVATE_KEY_PATH:-/tmp/isucon_admin.key}"
@@ -17,7 +17,7 @@ if [ "$#" -gt 0 ]; then
 fi
 
 case "${service}" in
-portal | worker | bot | notifyloop | migrate)
+portal | worker | bot | notifyloop | migrate | import-registration | router-data-proxy-block)
   exec "/opt/portal/bin/${service}" "$@"
   ;;
 *)

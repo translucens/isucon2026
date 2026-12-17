@@ -132,10 +132,8 @@ export class EnvCheck extends React.Component<Props, State> {
     return (
       <section>
         <p className="block">
-          予選では各チームで AWS アカウントを用意し、その AWS
-          アカウントで競技環境を構築して、それを利用して競技に参加します。また、この競技環境の構築には AWS
-          CloudFormation
-          を利用します。予選実施前に実際に競技環境が用意できるかのチェックのため、以下の手順で競技環境確認を行ってください。
+          予選では各チームで Google Cloud プロジェクトを用意し、そのプロジェクト上に競技環境を構築して競技に参加します。また、この競技環境の構築には
+          Terraform を利用します。予選実施前に実際に競技環境が用意できるかのチェックのため、以下の手順で競技環境確認を行ってください。
           <b>必ずSSHの接続まで</b>{" "}
           行ってください。すべてのインスタンスの起動確認と、いずれか1台へのSSH接続が成功すると確認完了になります。
         </p>
@@ -150,54 +148,53 @@ export class EnvCheck extends React.Component<Props, State> {
           </p>
           <article className="message">
             <div className="message-body">
-              このテンプレートではEC2 インスタンス、VPC、インターネットゲートウェイ、セキュリティグループ、また
-              Availability Zone 情報取得に利用する Lambda 関数を作成します。また、EC2 環境の情報取得を行うための IAM
-              ロールを含みます。IAM ロールは EC2 インスタンスおよび Lambda
-              関数でのみ利用されます。また、許可されているアクションは AWS の仕様上、アカウントに存在する他の EC2
-              リソースの情報も閲覧できる設定になっていますが、不要な情報は取得いたしません。
+              このテンプレートでは Compute Engine インスタンス、VPC ネットワーク、サブネット、ファイアウォールルール、静的外部
+              IP、および環境情報の取得に利用するサービスアカウントを作成します。サービスアカウントには Compute Engine
+              リソースの閲覧権限（roles/compute.viewer）が付与されますが、不要な情報は取得いたしません。
             </div>
           </article>
           <a
             className={`button is-info ${this.state.template === "" ? "is-loading" : ""}`}
             href={templateBase64}
-            download="test_cloudformation.yaml"
+            download="envcheck.tf"
           >
-            CloudFormation テンプレートをダウンロード
+            Terraform テンプレートをダウンロード
           </a>
         </div>
 
-        <h3 className="title is-3">2. テンプレートでのスタックの作成</h3>
+        <h3 className="title is-3">2. Terraform での環境作成</h3>
         <ol className="content ml-4" type="i">
           <li>
-            <a href="https://ap-northeast-1.console.aws.amazon.com/cloudformation/home?region=ap-northeast-1#/">
-              AWS マネジメントコンソールの CloudFormation
+            <a href="https://console.cloud.google.com/?cloudshell=true" target="_blank" rel="noopener noreferrer">
+              Google Cloud コンソール（Cloud Shell）
             </a>{" "}
-            を開く。右上が「東京」(アジアパシフィック (東京) ap-northeast-1)になっていることを確認。
-          </li>
-          <li>「スタックを作成」をクリック。</li>
-          <li>
-            「既存のテンプレートを選択」、「テンプレートファイルのアップロード」を指定し、ダウンロードしたテンプレートをアップロードする。
+            を開き、競技用の Google Cloud プロジェクトを選択する。
           </li>
           <li>
-            スタック名は任意のもの、それ以外の箇所は変更せずに画面にしたがって進める。最後の「AWS CloudFormation
-            によって IAM リソースが作成される場合があることを承認します。」に<b>チェックを入れた上で</b>
-            、「送信」をクリック。
+            Cloud Shell 上で作業ディレクトリを作成し、ダウンロードした <code>envcheck.tf</code> をアップロードする。
+          </li>
+          <li>
+            Cloud Shell で以下を実行し、リソースを作成する（<code>&lt;PROJECT_ID&gt;</code> はご自身のプロジェクト ID に置き換えてください）。
+            <pre>
+              <code>{`terraform init\nterraform apply -var="project_id=<PROJECT_ID>"`}</code>
+            </pre>
           </li>
         </ol>
 
         <h3 className="title is-3">3. インスタンスへのSSH</h3>
         <div className="content">
           <p>
-            「スタックの作成」を実行後から約5分後、インスタンスが起動します。
+            <code>terraform apply</code> の完了から約5分後、インスタンスが起動します。
             インスタンスの起動後、GitHubに登録してあるSSH鍵によりSSHができるようになるので、インスタンスに対してユーザー名「isucon」でSSHを行う。
           </p>
           {this.renderInstanceIPAndSSHCommand(this.state.instanceIPs[0] ?? "")}
         </div>
 
-        <h3 className="title is-3">4. 状態の確認とスタックの削除</h3>
+        <h3 className="title is-3">4. 状態の確認と環境の削除</h3>
         <p className="content">
-          画面上部の状態が「完了」になっていることを確認する。
-          完了になったら、CloudFormationのスタックの削除を行う。確認が完了しない場合は、Discordの#generalにてご連絡ください。
+          画面上部の状態が「完了」になっていることを確認する。完了になったら、Cloud Shell で{" "}
+          <code>{`terraform destroy -var="project_id=<PROJECT_ID>"`}</code> を実行して環境を削除する。
+          確認が完了しない場合は、Discordの#generalにてご連絡ください。
         </p>
       </section>
     );

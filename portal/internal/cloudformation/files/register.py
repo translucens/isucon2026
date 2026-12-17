@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
-"""Register this instance on boot."""
+"""Register this GCE instance on boot."""
 
 import json
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+METADATA_BASE = "http://metadata.google.internal/computeMetadata/v1/"
+
 
 def metadata():
-    base = "http://169.254.169.254/latest/"
-    with urlopen(
-        Request(
-            base + "api/token",
-            method="PUT",
-            headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
-        ),
-        timeout=5,
-    ) as response:
-        token = response.read().decode()
-
     def get(path):
         with urlopen(
             Request(
-                base + "meta-data/" + path, headers={"X-aws-ec2-metadata-token": token}
+                METADATA_BASE + path.lstrip("/"),
+                headers={"Metadata-Flavor": "Google"},
             ),
             timeout=5,
         ) as response:
@@ -31,22 +23,20 @@ def metadata():
 
 
 def register(config, get):
+    private_path = (
+        "instance/network-interfaces/1/ip"
+        if config["number"] == 5
+        else "instance/network-interfaces/0/ip"
+    )
     body = {
         "token": config["token"],
         "number": config["number"],
-        "instance_id": get("instance-id"),
-        "private_ipv4_address": get("local-ipv4"),
-        "public_ipv4_address": get("public-ipv4"),
+        "instance_id": get("instance/id"),
+        "private_ipv4_address": get(private_path),
+        "public_ipv4_address": get(
+            "instance/network-interfaces/0/access-configs/0/external-ip"
+        ),
     }
-    if config["number"] == 5:
-        mac = next(
-            mac
-            for mac in get("network/interfaces/macs/").splitlines()
-            if get("network/interfaces/macs/" + mac + "device-number") == "1"
-        )
-        body["private_ipv4_address"] = get(
-            "network/interfaces/macs/" + mac + "local-ipv4s"
-        ).splitlines()[0]
     request = Request(
         "https://" + config["host"] + "/api/instance_registrations",
         data=json.dumps(body).encode(),

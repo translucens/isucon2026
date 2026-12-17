@@ -5,7 +5,7 @@
 要件は [`../docs/plan/portal-go-requirements.md`](../docs/plan/portal-go-requirements.md) を参照。
 仕様の典拠は isucon14-portal @ `4c2b99a` の実装コード。
 開催日は **2026年10月31日（土）**。
-開始、凍結、終了時刻は未設定であり、確定後に Pulumi の `environment` に設定する。
+開始、凍結、終了時刻は未設定であり、確定後に Terraform の `environment` に設定する。
 
 ## 実装範囲
 
@@ -14,14 +14,14 @@
 | 領域 | 内容 |
 |---|---|
 | 認証・セッション | GitHub / Discord OAuth（アカウント差し替え FR-AUTH-3 含む）、Redis + 署名 Cookie セッション、bypass token（HMAC-SHA384、FR-AUTH-7）、運営ログイン・impersonate・`ISUXPORTAL_ADMIN_ONLY` |
-| 参加登録 | 7 状態判定・チーム作成（AZ 割当）・招待参加（上限 3 人）・更新・辞退・S3 presign アイコン・クーポン |
-| 選手 API 12 本 | ダッシュボード（キャッシュ + 304）、ベンチ enqueue/一覧/詳細、clarification、通知（after / read）、Web Push 購読、CFn テンプレート |
+| 参加登録 | 7 状態判定・チーム作成（AZ 割当）・招待参加（上限 3 人）・更新・辞退・GCS Signed URL アイコン・クーポン |
+| 選手 API 12 本 | ダッシュボード（キャッシュ + 304）、ベンチ enqueue/一覧/詳細、clarification、通知（after / read）、Web Push 購読、環境構築用 Terraform テンプレート |
 | 観客 API 3 本 | leaderboard・solo・チーム一覧 |
-| 運営 API 26 本 | チーム CRUD・ジョブ絞り込み/ページング/代理 enqueue/キャンセル・clarification 回答/公開・env_check 閲覧・CFn・一括コマンド実行（変則ルート含む）・最終検証 3 種・dump_leaderboard・未整備統計 3 種 |
+| 運営 API 26 本 | チーム CRUD・ジョブ絞り込み/ページング/代理 enqueue/キャンセル・clarification 回答/公開・env_check 閲覧・環境構築用 Terraform・一括コマンド実行（変則ルート含む）・最終検証 3 種・dump_leaderboard・未整備統計 3 種 |
 | bench API 4 本 | 行ロック払い出し・cancel_owned・途中報告（marked_at 順序制御）・確定報告（score センチネル CT-7） |
 | envcheck 3 本 | JSON / text/plain / 空ボディ、CheckerToken 認証、インスタンス登録の副作用 |
 | ページ | SPA シェル（meta 8 個 + manifest.json 解決）、運営 3 画面、broadcast、/terms /rules /docs（競技中のみ）/site/sha |
-| ジョブ | BenchmarkCompletion / MaintainBest / UpdateContestantDashboard（Redis 事前生成）/ Clarification 系 / Web Push 配信（410 で購読削除）/ SSH 鍵同期 / Discord 同期・ロール / EC2 同期 / SSH 一括実行 / LongRunningCheck / ClearContestData |
+| ジョブ | BenchmarkCompletion / MaintainBest / UpdateContestantDashboard（Redis 事前生成）/ Clarification 系 / Web Push 配信（410 で購読削除）/ SSH 鍵同期 / Discord 同期・ロール / GCE 同期 / SSH 一括実行 / LongRunningCheck / ClearContestData |
 | 常駐 | `cmd/portal`（app）、`cmd/worker`（PostgreSQL ジョブキューの消費）、`cmd/bot`（discordgo: ロール同期・readme リアクション・support comm）、`cmd/notifyloop` |
 | 観測性 | slog / Sentry / Prometheus `/metrics`（NF-6）、graceful shutdown（NF-5） |
 
@@ -39,11 +39,11 @@ portal/
 │   ├── job/             # ジョブ 20 本（PostgreSQL キュー / in-process）
 │   ├── session/         # Redis セッション（Rails 非互換 = クリーンカットオーバー）
 │   ├── cache/           # dashboard-v2:* 事前生成キャッシュ（CT-5）
-│   ├── cloudformation/  # CFn テンプレート（ERB → text/template）
+│   ├── cloudformation/  # 環境構築用 Terraform テンプレート（text/template）
 │   ├── token/           # bypass / checker token
-│   ├── external/        # slack / discord / github / webpush / aws / ssh
+│   ├── external/        # slack / discord / github / webpush / gcp / ssh
 │   └── db/              # pgx 接続と初期スキーマ（schema.rb を PostgreSQL に移植、CT-8）
-├── deploy/              # AWS ECS Fargate へのデプロイ: Dockerfile / Pulumi / ecspresso（deploy/README.md）
+├── deploy/              # GCP (Cloud Run / GCE COS / Cloud SQL) へのデプロイ: Dockerfile / Terraform / deploy.sh（deploy/README.md）
 ├── frontend/            # React SPA（isucon14-portal 由来。webpack + pnpm）
 │   ├── app/javascript/  # SPA 本体（audience / contestant / admin / broadcast_view の 4 バンドル）
 │   ├── sw/              # Service Worker（Web Push 受信、CT-4）
@@ -105,7 +105,7 @@ make rspec             # HTTP 化 RSpec（受け入れの主戦力）
 ```
 
 - `tests/contract` は DB なしで守れる契約を固定する: token 形式（Ruby 生成のゴールデントークン込み、FR-AUTH-7）、
-  非 admin マスク（CT-6）、通知エンコード（CT-4）、CFn テンプレート（埋め込み token の検証まで）
+  非 admin マスク（CT-6）、通知エンコード（CT-4）、環境構築用 Terraform テンプレート（埋め込み token の検証まで）
 - `tests/integration` / `tests/concurrency` は接続先の環境変数
   （`ISUXPORTAL_TEST_DATABASE_URL` / `ISUXPORTAL_TEST_REDIS_URL`）が未設定なら skip する（backend と同じ流儀）
 
@@ -139,19 +139,19 @@ bypass token の Ruby ⇔ Go 相互運用などを検証する。
 
 ## 運用
 
-- 本番は AWS ECS Fargate（ARM64）に配置する。手順と構成は
+- 本番は GCP Cloud Run v2（`portal`）および GCE Regional MIG on Container-Optimized OS（`worker`, `notifyloop`, `bot`）に配置する。手順と構成は
   [`deploy/README.md`](deploy/README.md) を参照。
 - DB は PostgreSQL（`ISUXPORTAL_DATABASE_URL`）。`PORTAL_AUTO_MIGRATE=1` で起動時に
   `internal/db/schema.sql` と未適用の `internal/db/migrations/*.sql` をトランザクション内で適用する。
   適用済みバージョンは `schema_migrations` に記録する。
-  Fargate では `cmd/migrate` をサービス更新前に 1 回実行し、起動時の自動適用は無効にする
+  本番デプロイでは `cmd/migrate`（Cloud Run Job）をサービス更新前に 1 回実行し、起動時の自動適用は無効にする
 - 非同期ジョブは PostgreSQL の `jobs` テーブルに積み、`cmd/worker` が
   `FOR UPDATE SKIP LOCKED` で 1 件ずつ取り出して実行する。失敗は指数バックオフで 5 回まで再試行し、
   それ以降は `status = 'dead'` に落として残す（`SELECT * FROM jobs WHERE status = 'dead'` で確認）。
   テストモード（`PORTAL_TEST_MODE=1`）では投入時に同期実行する
-- DB は Aurora PostgreSQL Serverless v2、キャッシュは ElastiCache Valkey を使う。
-  選手環境は EC2、アイコン保存先は S3 を使う。
-  外部連携は GitHub / Discord / Slack など。非同期ジョブに SQS は使わない
+- DB は Cloud SQL for PostgreSQL 17、キャッシュは Memorystore for Redis 7.2 を使う。
+  選手環境は GCE、アイコン保存先は Cloud Storage (GCS) を使う。
+  外部連携は GitHub / Discord / Slack など。非同期ジョブに Cloud Pub/Sub 等は使わない
 - セッションは Rails と互換しないため、切り替え時に全員のログインが切れる（計画書 §7）
 - SPA アセットは `ISUXPORTAL_PUBLIC_DIR=frontend/public` /
   `ISUXPORTAL_PACKS_MANIFEST=frontend/public/packs/manifest.json` を使う。

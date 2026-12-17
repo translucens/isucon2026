@@ -48,13 +48,15 @@ type Config struct {
 	VAPIDPrivateKeyJSON string // JSON 文字列化した PEM（CT-10）
 	VAPIDSubject        string
 
-	AWSRegion        string
-	AvatarBucketName string
-	AvatarBasePath   string
+	GCPProject               string
+	GCPRegion                string
+	AvatarBucketName         string
+	AvatarSignServiceAccount string
+	AvatarBasePath           string
 
-	TestAMIID    string
-	ContestAMIID string
-	RouterAMIID  string
+	TestImage    string
+	ContestImage string
+	RouterImage  string
 	// CloudFormationStaging はトークン期限を発行時起点にする（ISUXPORTAL_CLOUDFORMATION_STAGING）
 	CloudFormationStaging bool
 
@@ -136,13 +138,17 @@ func Load() (*Config, error) {
 		VAPIDPrivateKeyJSON: os.Getenv("ISUXPORTAL_VAPID_PRIVATE_KEY"),
 		VAPIDSubject:        getenv("ISUXPORTAL_VAPID_SUBJECT", "isucon10@googlegroups.com"),
 
-		AWSRegion:        getenv("AWS_REGION", "ap-northeast-1"),
-		AvatarBucketName: os.Getenv("ISUXPORTAL_AVATAR_BUCKET"),
-		AvatarBasePath:   getenv("ISUXPORTAL_AVATAR_BASE_PATH", "avatars/"),
+		GCPProject:               getenvFirst("", "GCP_PROJECT", "GOOGLE_CLOUD_PROJECT"),
+		GCPRegion:                getenv("GCP_REGION", "asia-northeast1"),
+		AvatarBucketName:         getenvFirst("", "ISUXPORTAL_AVATAR_BUCKET", "ISUXPORTAL_AVATAR_GCS_BUCKET", "ISUXPORTAL_AVATAR_S3_BUCKET"),
+		AvatarSignServiceAccount: os.Getenv("ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT"),
+		AvatarBasePath:           getenv("ISUXPORTAL_AVATAR_BASE_PATH", "avatars/"),
 
-		TestAMIID:             os.Getenv("ISUXPORTAL_TEST_AMI_ID"),
-		ContestAMIID:          getenv("ISUXPORTAL_QUALIFY_AMI_ID", "ami-y"),
-		RouterAMIID:           os.Getenv("ISUXPORTAL_ROUTER_AMI_ID"),
+		// 本番（contest freeze 後）は .../global/images/<name> の具体イメージ固定を推奨。
+		// 開発中は .../global/images/family/<family> も利用可能。
+		TestImage:             getenvFirst("", "ISUXPORTAL_TEST_IMAGE", "ISUXPORTAL_TEST_AMI_ID"),
+		ContestImage:          getenvFirst("projects/isucon2026/global/images/family/isucon2026-problem-server", "ISUXPORTAL_CONTEST_IMAGE", "ISUXPORTAL_CONTEST_AMI_ID", "ISUXPORTAL_QUALIFY_AMI_ID"),
+		RouterImage:           getenvFirst("", "ISUXPORTAL_ROUTER_IMAGE", "ISUXPORTAL_ROUTER_AMI_ID"),
 		CloudFormationStaging: os.Getenv("ISUXPORTAL_CLOUDFORMATION_STAGING") == "1",
 
 		IsuconAdminSSHKeyPath: os.Getenv("ISUXPORTAL_ISUCON_ADMIN_SSH_PRIVATE_KEY_PATH"),
@@ -151,7 +157,7 @@ func Load() (*Config, error) {
 		RulesURL: getenv("ISUXPORTAL_RULES_URL", "https://isucon.net/archives/59966826.html"),
 		DocsURL:  getenv("ISUXPORTAL_DOCS_URL", "https://gist.github.com/progfay/25edb2a9ede4ca478cb3e2422f1f12f6"),
 
-		AvailabilityZones: []string{"apne1-az1", "apne1-az2", "apne1-az4"},
+		AvailabilityZones: parseList(os.Getenv("ISUXPORTAL_AVAILABILITY_ZONES"), []string{"asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"}),
 
 		SentryDSN:         os.Getenv("SENTRY_DSN"),
 		SentryEnvironment: getenv("MONITOR_ENV", "development"),
@@ -275,6 +281,32 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func getenvFirst(fallback string, keys ...string) string {
+	for _, key := range keys {
+		if v := os.Getenv(key); v != "" {
+			return v
+		}
+	}
+	return fallback
+}
+
+func parseList(s string, fallback []string) []string {
+	if strings.TrimSpace(s) == "" {
+		return fallback
+	}
+	var out []string
+	for _, item := range strings.Split(s, ",") {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			out = append(out, item)
+		}
+	}
+	if len(out) == 0 {
+		return fallback
+	}
+	return out
 }
 
 func readRevision() string {

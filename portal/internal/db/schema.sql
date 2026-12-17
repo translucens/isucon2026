@@ -219,7 +219,7 @@ CREATE TABLE IF NOT EXISTS teams (
   disqualified boolean NOT NULL DEFAULT false,
   onsite_support_excluded boolean NOT NULL DEFAULT false,
   student boolean NOT NULL,
-  availability_zone varchar(255) DEFAULT 'apne1-az2',
+  availability_zone varchar(255) DEFAULT 'asia-northeast1-a',
   best_benchmark_result_id bigint,
   best_benchmark_result_for_audience_id bigint,
   best_benchmark_result_for_admin_id bigint
@@ -237,7 +237,7 @@ BEGIN
   END IF;
 END $$;
 
--- ジョブキュー（SQS の代替、計画書 §1 からの変更）。
+-- ジョブキュー（PostgreSQL テーブル）。
 -- perform_later は同一トランザクションで INSERT し、cmd/worker が FOR UPDATE SKIP LOCKED で取り出す。
 CREATE TABLE IF NOT EXISTS jobs (
   id bigserial PRIMARY KEY,

@@ -6,7 +6,6 @@ __pycache__/
 **/.venv/
 *.py[cod]
 **/.bundle/
-webapp/ruby/vendor/
 Dockerfile*
 .dockerignore
 *.log*

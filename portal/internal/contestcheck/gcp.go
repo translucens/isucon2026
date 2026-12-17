@@ -1,0 +1,348 @@
+package contestcheck
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	compute "cloud.google.com/go/compute/apiv1"
+	"cloud.google.com/go/compute/apiv1/computepb"
+	"cloud.google.com/go/compute/metadata"
+	"google.golang.org/api/iterator"
+	"google.golang.org/protobuf/proto"
+)
+
+// NormalizeImageRef strips the Compute API URL prefix so full self_links and
+// projects/<proj>/global/images/<name> references compare identically.
+func NormalizeImageRef(ref string) string {
+	ref = strings.TrimSpace(ref)
+	ref = strings.TrimPrefix(ref, "https://www.googleapis.com/compute/v1/")
+	ref = strings.TrimPrefix(ref, "/")
+	return ref
+}
+
+// IsImageFamilyRef reports whether ref points to a GCE image family
+// (projects/<project>/global/images/family/<family>).
+func IsImageFamilyRef(ref string) bool {
+	parts := strings.Split(NormalizeImageRef(ref), "/")
+	return len(parts) == 6 && parts[0] == "projects" && parts[2] == "global" && parts[3] == "images" && parts[4] == "family" && parts[5] != ""
+}
+
+// MatchImageRef compares an instance's concrete source image (and optional
+// resolved image family) against an expected concrete image or image family ref.
+func MatchImageRef(actualImage, actualFamily, expected string) bool {
+	want := NormalizeImageRef(expected)
+	if want == "" {
+		return false
+	}
+	if NormalizeImageRef(actualImage) == want {
+		return true
+	}
+	if IsImageFamilyRef(want) && actualFamily != "" && NormalizeImageRef(actualFamily) == want {
+		return true
+	}
+	return false
+}
+
+func parseConcreteImageRef(ref string) (project, image string, ok bool) {
+	parts := strings.Split(NormalizeImageRef(ref), "/")
+	if len(parts) == 5 && parts[0] == "projects" && parts[2] == "global" && parts[3] == "images" && parts[4] != "" && parts[4] != "family" {
+		return parts[1], parts[4], true
+	}
+	return "", "", false
+}
+
+func resolveImageFamily(ctx context.Context, client *compute.ImagesClient, cache map[string]string, ref string) string {
+	norm := NormalizeImageRef(ref)
+	if fam, ok := cache[norm]; ok {
+		return fam
+	}
+	proj, imgName, ok := parseConcreteImageRef(norm)
+	if !ok {
+		cache[norm] = ""
+		return ""
+	}
+	img, err := client.Get(ctx, &computepb.GetImageRequest{
+		Project: proj,
+		Image:   imgName,
+	})
+	if err != nil || img.GetFamily() == "" {
+		cache[norm] = ""
+		return ""
+	}
+	fam := fmt.Sprintf("projects/%s/global/images/family/%s", proj, img.GetFamily())
+	cache[norm] = fam
+	return fam
+}
+
+func shortName(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if idx := strings.LastIndex(ref, "/"); idx >= 0 {
+		return ref[idx+1:]
+	}
+	return ref
+}
+
+func normalizeGCEState(status string) string {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "RUNNING":
+		return "running"
+	case "TERMINATED", "STOPPED":
+		return "stopped"
+	case "PROVISIONING", "STAGING":
+		return "pending"
+	case "STOPPING", "SUSPENDING", "REPAIRING":
+		return "stopping"
+	default:
+		return strings.ToLower(strings.TrimSpace(status))
+	}
+}
+
+func CollectGCP(ctx context.Context) (Snapshot, error) {
+	s := Snapshot{Version: 1, CapturedAt: time.Now().UTC()}
+
+	project, err := metadata.ProjectIDWithContext(ctx)
+	if err != nil {
+		return s, fmt.Errorf("gce metadata project: %w", err)
+	}
+	zone, err := metadata.ZoneWithContext(ctx)
+	if err != nil {
+		return s, fmt.Errorf("gce metadata zone: %w", err)
+	}
+	selfID, err := metadata.InstanceIDWithContext(ctx)
+	if err != nil {
+		return s, fmt.Errorf("gce metadata instance id: %w", err)
+	}
+	selfName, err := metadata.InstanceNameWithContext(ctx)
+	if err != nil {
+		return s, fmt.Errorf("gce metadata instance name: %w", err)
+	}
+	publicIP, err := metadata.ExternalIPWithContext(ctx)
+	if err != nil {
+		return s, fmt.Errorf("gce metadata external ip: %w", err)
+	}
+	s.Self = strings.TrimSpace(selfID)
+	s.PublicIP = strings.TrimSpace(publicIP)
+
+	instancesClient, err := compute.NewInstancesRESTClient(ctx)
+	if err != nil {
+		return s, err
+	}
+	defer instancesClient.Close()
+
+	disksClient, err := compute.NewDisksRESTClient(ctx)
+	if err != nil {
+		return s, err
+	}
+	defer disksClient.Close()
+
+	imagesClient, err := compute.NewImagesRESTClient(ctx)
+	if err != nil {
+		return s, err
+	}
+	defer imagesClient.Close()
+	imageFamilies := map[string]string{}
+
+	routesClient, err := compute.NewRoutesRESTClient(ctx)
+	if err != nil {
+		return s, err
+	}
+	defer routesClient.Close()
+
+	firewallsClient, err := compute.NewFirewallsRESTClient(ctx)
+	if err != nil {
+		return s, err
+	}
+	defer firewallsClient.Close()
+
+	self, err := instancesClient.Get(ctx, &computepb.GetInstanceRequest{
+		Project:  project,
+		Zone:     zone,
+		Instance: selfName,
+	})
+	if err != nil {
+		return s, err
+	}
+	s.Team = self.GetLabels()["isucon_team_id"]
+	if s.Team == "" {
+		return s, fmt.Errorf("missing isucon_team_id label")
+	}
+
+	vpcs := map[string]bool{}
+	it := instancesClient.List(ctx, &computepb.ListInstancesRequest{
+		Project: project,
+		Zone:    zone,
+		Filter:  proto.String(fmt.Sprintf(`labels.isucon_team_id="%s"`, s.Team)),
+	})
+	for {
+		v, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return s, err
+		}
+		if strings.EqualFold(v.GetStatus(), "TERMINATED") {
+			continue
+		}
+		i := Instance{
+			ID:    strconv.FormatUint(v.GetId(), 10),
+			Name:  v.GetName(),
+			AZ:    shortName(v.GetZone()),
+			State: normalizeGCEState(v.GetStatus()),
+			Type:  shortName(v.GetMachineType()),
+		}
+		i.Number, _ = strconv.Atoi(v.GetLabels()["isucon_instance_num"])
+
+		metaSummary := map[string]string{}
+		if md := v.GetMetadata(); md != nil {
+			for _, item := range md.GetItems() {
+				switch item.GetKey() {
+				case "enable-oslogin", "block-project-ssh-keys", "isucon-benchmark-host":
+					metaSummary[item.GetKey()] = item.GetValue()
+				}
+			}
+		}
+		tags := append([]string(nil), v.GetTags().GetItems()...)
+		sort.Strings(tags)
+		attrs, _ := json.Marshal(map[string]any{
+			"can_ip_forward": v.GetCanIpForward(),
+			"tags":           tags,
+			"metadata":       metaSummary,
+		})
+		i.Attributes = string(attrs)
+
+		interfaces := []string{}
+		for idx, nic := range v.GetNetworkInterfaces() {
+			netURL := nic.GetNetwork()
+			subURL := nic.GetSubnetwork()
+			if netURL != "" {
+				vpcs[netURL] = true
+			}
+			if idx == 0 {
+				i.VPC = netURL
+				i.DataVPC = netURL
+				i.Subnet = subURL
+				i.PrivateIP = nic.GetNetworkIP()
+			}
+			if i.Number == 5 && idx == 1 {
+				i.DataVPC = netURL
+				i.Subnet = subURL
+				i.PrivateIP = nic.GetNetworkIP()
+			}
+			acs := []map[string]any{}
+			for _, ac := range nic.GetAccessConfigs() {
+				acs = append(acs, map[string]any{
+					"type":   ac.GetType(),
+					"nat_ip": ac.GetNatIP(),
+				})
+			}
+			b, _ := json.Marshal(map[string]any{
+				"index":          idx,
+				"network":        netURL,
+				"subnetwork":     subURL,
+				"ip":             nic.GetNetworkIP(),
+				"stack_type":     nic.GetStackType(),
+				"access_configs": acs,
+			})
+			interfaces = append(interfaces, string(b))
+		}
+		i.Interfaces = canonicalSet(interfaces)
+		i.InterfaceCount = len(interfaces)
+
+		volumes := []string{}
+		for _, attached := range v.GetDisks() {
+			diskName := shortName(attached.GetSource())
+			disk, err := disksClient.Get(ctx, &computepb.GetDiskRequest{
+				Project: project,
+				Zone:    zone,
+				Disk:    diskName,
+			})
+			if err != nil {
+				return s, err
+			}
+			srcImage := NormalizeImageRef(disk.GetSourceImage())
+			if attached.GetBoot() {
+				i.AMI = srcImage
+				i.ImageFamily = resolveImageFamily(ctx, imagesClient, imageFamilies, srcImage)
+			}
+			b, _ := json.Marshal(map[string]any{
+				"id":           strconv.FormatUint(disk.GetId(), 10),
+				"device":       attached.GetDeviceName(),
+				"boot":         attached.GetBoot(),
+				"size":         disk.GetSizeGb(),
+				"type":         shortName(disk.GetType()),
+				"iops":         disk.GetProvisionedIops(),
+				"throughput":   disk.GetProvisionedThroughput(),
+				"auto_delete":  attached.GetAutoDelete(),
+				"source_image": srcImage,
+			})
+			volumes = append(volumes, string(b))
+		}
+		i.Volumes = canonicalSet(volumes)
+		i.VolumeCount = len(volumes)
+		s.Instances = append(s.Instances, i)
+	}
+	sort.Slice(s.Instances, func(i, j int) bool { return s.Instances[i].Number < s.Instances[j].Number })
+
+	routes := []string{}
+	routeIt := routesClient.List(ctx, &computepb.ListRoutesRequest{Project: project})
+	for {
+		r, err := routeIt.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return s, err
+		}
+		if !vpcs[r.GetNetwork()] {
+			continue
+		}
+		b, _ := json.Marshal(map[string]any{
+			"name":        r.GetName(),
+			"network":     r.GetNetwork(),
+			"dest_range":  r.GetDestRange(),
+			"next_hop_ip": r.GetNextHopIp(),
+			"next_hop_gw": r.GetNextHopGateway(),
+			"priority":    r.GetPriority(),
+			"tags":        r.GetTags(),
+		})
+		routes = append(routes, string(b))
+	}
+	s.Routes = canonicalSet(routes)
+
+	firewalls := []string{}
+	fwIt := firewallsClient.List(ctx, &computepb.ListFirewallsRequest{Project: project})
+	for {
+		fw, err := fwIt.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return s, err
+		}
+		if !vpcs[fw.GetNetwork()] {
+			continue
+		}
+		b, _ := json.Marshal(map[string]any{
+			"name":               fw.GetName(),
+			"network":            fw.GetNetwork(),
+			"direction":          fw.GetDirection(),
+			"priority":           fw.GetPriority(),
+			"disabled":           fw.GetDisabled(),
+			"source_ranges":      fw.GetSourceRanges(),
+			"destination_ranges": fw.GetDestinationRanges(),
+			"source_tags":        fw.GetSourceTags(),
+			"target_tags":        fw.GetTargetTags(),
+			"allowed":            fw.GetAllowed(),
+			"denied":             fw.GetDenied(),
+		})
+		firewalls = append(firewalls, string(b))
+	}
+	s.ACLs = canonicalSet(firewalls)
+	return s, nil
+}

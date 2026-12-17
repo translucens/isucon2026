@@ -60,7 +60,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:    a.Cfg.Listen,
-		Handler: handler.New(a.Cfg, a.DB, a.Store, a.Cache, a.Jobs, a.Push, a.AWS).Router(),
+		Handler: handler.New(a.Cfg, a.DB, a.Store, a.Cache, a.Jobs, a.Push, a.GCP).Router(),
 	}
 
 	// graceful shutdown（NF-5）: SIGTERM で処理中リクエストを完了させてから終了
