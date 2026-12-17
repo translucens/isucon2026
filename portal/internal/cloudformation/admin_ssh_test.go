@@ -71,7 +71,12 @@ func TestAdminSSHBootstrap(t *testing.T) {
 
 func TestAdminSSHKeyRequired(t *testing.T) {
 	for _, contents := range []string{"", "not a private key"} {
-		cfg := &config.Config{TestImage: "projects/isucon2026/global/images/isucon2026-envcheck", CheckerSecret: []byte("test")}
+		cfg := &config.Config{
+			TestImage:     "projects/isucon2026/global/images/isucon2026-envcheck",
+			ContestImage:  "projects/isucon2026/global/images/isucon2026-problem-server",
+			RouterImage:   "projects/isucon2026/global/images/isucon2026-router",
+			CheckerSecret: []byte("test"),
+		}
 		if contents != "" {
 			cfg.IsuconAdminSSHKeyPath = filepath.Join(t.TempDir(), "invalid")
 			os.WriteFile(cfg.IsuconAdminSSHKeyPath, []byte(contents), 0600)

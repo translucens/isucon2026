@@ -128,6 +128,9 @@ func TestTemplate(cfg *config.Config, teamID int64, zone string, now time.Time) 
 
 // ContestTemplate renders the self-contained contest Terraform HCL file (contest.tf).
 func ContestTemplate(cfg *config.Config, teamID int64, zone string, now time.Time) (string, error) {
+	if strings.TrimSpace(cfg.RouterImage) == "" {
+		return "", errors.New("router image should be set to contest")
+	}
 	expiry := contestTokenExpiry(cfg, now)
 	return render(cfg, "contest.tf.tmpl", teamID, zone, cfg.ContestImage, expiry)
 }

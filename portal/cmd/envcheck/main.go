@@ -276,55 +276,58 @@ func collect(ctx context.Context) (environment, error) {
 	}
 	vpc := self.GetNetworkInterfaces()[0].GetNetwork()
 
-	it := instancesClient.List(ctx, &computepb.ListInstancesRequest{
+	it := instancesClient.AggregatedList(ctx, &computepb.AggregatedListInstancesRequest{
 		Project: project,
-		Zone:    zone,
 	})
 	for {
-		v, err := it.Next()
+		pair, err := it.Next()
 		if err == iterator.Done {
 			break
 		}
 		if err != nil {
 			return e, err
 		}
-		if strings.EqualFold(v.GetStatus(), "TERMINATED") {
-			continue
-		}
-		inVPC := false
-		for _, nic := range v.GetNetworkInterfaces() {
-			if nic.GetNetwork() == vpc {
-				inVPC = true
-				break
+		for _, v := range pair.Value.GetInstances() {
+			inVPC := false
+			for _, nic := range v.GetNetworkInterfaces() {
+				if nic.GetNetwork() == vpc {
+					inVPC = true
+					break
+				}
 			}
-		}
-		if !inVPC {
-			continue
-		}
-		i := instance{
-			ID:             strconv.FormatUint(v.GetId(), 10),
-			Name:           v.GetName(),
-			Type:           shortName(v.GetMachineType()),
-			Zone:           shortName(v.GetZone()),
-			State:          normalizeState(v.GetStatus()),
-			VolumeCount:    len(v.GetDisks()),
-			InterfaceCount: len(v.GetNetworkInterfaces()),
-		}
-		if len(v.GetDisks()) == 1 {
-			disk, err := disksClient.Get(ctx, &computepb.GetDiskRequest{
-				Project: project,
-				Zone:    zone,
-				Disk:    shortName(v.GetDisks()[0].GetSource()),
-			})
-			if err != nil {
-				return e, err
+			if !inVPC {
+				continue
 			}
-			i.Image = contestcheck.NormalizeImageRef(disk.GetSourceImage())
-			i.ImageFamily = resolveEnvcheckImageFamily(ctx, imagesClient, imageFamilies, i.Image)
-			i.VolumeSize = disk.GetSizeGb()
-			i.VolumeType = shortName(disk.GetType())
+			instZone := shortName(v.GetZone())
+			i := instance{
+				ID:             strconv.FormatUint(v.GetId(), 10),
+				Name:           v.GetName(),
+				Type:           shortName(v.GetMachineType()),
+				Zone:           instZone,
+				State:          normalizeState(v.GetStatus()),
+				VolumeCount:    len(v.GetDisks()),
+				InterfaceCount: len(v.GetNetworkInterfaces()),
+			}
+			if len(v.GetDisks()) == 1 {
+				diskZone := instZone
+				if diskZone == "" {
+					diskZone = zone
+				}
+				disk, err := disksClient.Get(ctx, &computepb.GetDiskRequest{
+					Project: project,
+					Zone:    diskZone,
+					Disk:    shortName(v.GetDisks()[0].GetSource()),
+				})
+				if err != nil {
+					return e, err
+				}
+				i.Image = contestcheck.NormalizeImageRef(disk.GetSourceImage())
+				i.ImageFamily = resolveEnvcheckImageFamily(ctx, imagesClient, imageFamilies, i.Image)
+				i.VolumeSize = disk.GetSizeGb()
+				i.VolumeType = shortName(disk.GetType())
+			}
+			e.Instances = append(e.Instances, i)
 		}
-		e.Instances = append(e.Instances, i)
 	}
 	return e, nil
 }

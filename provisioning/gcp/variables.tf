@@ -240,9 +240,20 @@ variable "client_cidrs" {
 }
 
 variable "ssh_cidrs" {
-  description = "Optional temporary direct SSH source CIDRs for problem servers (excluding Router). Leave empty to use Cloud IAP only."
+  description = "Optional temporary direct SSH source CIDRs for problem servers (excluding Router). Leave empty to use Cloud IAP only; never include 0.0.0.0/0 or server external IP ranges (which would let servers tunnel past Router tc shaping)."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for cidr in var.ssh_cidrs : trimspace(cidr) != "0.0.0.0/0"])
+    error_message = "ssh_cidrs must not contain 0.0.0.0/0 because allowing arbitrary external SSH lets servers tunnel to peer servers' external IPs and bypass Router tc shaping."
+  }
+}
+
+variable "enable_instance_compute_viewer" {
+  description = "Grant roles/compute.viewer to the shared contest VM service account. Leave false in multi-team projects so contestants cannot read other teams' VM user-data metadata; enable only for isolated single-team projects running on-VM envcheck."
+  type        = bool
+  default     = false
 }
 
 variable "tls_certificate" {

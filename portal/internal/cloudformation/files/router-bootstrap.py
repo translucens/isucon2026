@@ -13,15 +13,17 @@ def configure(get):
     data_mac = get("instance/network-interfaces/1/mac").strip()
     if not data_mac:
         raise RuntimeError("secondary NIC MAC address is not available")
+    expected_routes = [f"192.168.{n}.0/24" for n in range(1, 5)] + [
+        "35.191.0.0/16",
+        "130.211.0.0/22",
+    ]
     data = {
         "match": {"macaddress": data_mac},
         "set-name": "data0",
         "dhcp4": False,
         "mtu": 8896,
-        "addresses": ["192.168.10.10/24"],
-        "routes": [
-            {"to": f"192.168.{n}.0/24", "via": "192.168.10.1"} for n in range(1, 5)
-        ],
+        "addresses": ["192.168.10.10/24", "192.168.10.20/32"],
+        "routes": [{"to": cidr, "via": "192.168.10.1"} for cidr in expected_routes],
     }
     generated = Path("/etc/netplan/50-cloud-init.yaml")
     network = yaml.safe_load(generated.read_text())
@@ -48,7 +50,7 @@ def configure(get):
         routes = json.loads(
             subprocess.check_output(["ip", "-j", "-4", "route", "show", "dev", "data0"])
         )
-        if {f"192.168.{n}.0/24" for n in range(1, 5)} <= {r.get("dst") for r in routes}:
+        if set(expected_routes) <= {r.get("dst") for r in routes}:
             return
         time.sleep(1)
     raise RuntimeError("Router data routes are not ready")

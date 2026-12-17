@@ -125,10 +125,31 @@ func TestContestRouterTwoVPCTopologyAndRoutes(t *testing.T) {
 			t.Errorf("Router missing %q", want)
 		}
 	}
-	for _, server := range []string{"app1", "app2", "app3", "db1"} {
-		if strings.Count(document, "depends_on  = [google_compute_subnetwork."+server+", google_compute_instance.router]") != 3 {
-			t.Errorf("routes to %s must wait for the Router with both interfaces", server)
+	for _, want := range []string{
+		`resource "google_project_service" "networkconnectivity"`,
+		`resource "google_compute_region_health_check" "router_data_ilb"`,
+		`resource "google_compute_instance_group" "router"`,
+		`resource "google_compute_region_backend_service" "router_data_ilb"`,
+		`resource "google_compute_forwarding_rule" "router_data_ilb"`,
+		`allow_global_access   = true`,
+		`ip_address            = "192.168.10.20"`,
+		`resource "google_network_connectivity_policy_based_route" "server_hairpin"`,
+		`src_range        = "192.168.0.0/21"`,
+		`dest_range       = "192.168.0.0/21"`,
+		`tags = ["isucon-server"]`,
+		`resource "google_compute_firewall" "router_data_health_check"`,
+		`"${google_compute_address.app1.address}/32"`,
+		`"${google_compute_address.db1.address}/32"`,
+	} {
+		if !strings.Contains(document, want) {
+			t.Errorf("contest template missing %q", want)
 		}
+	}
+	if strings.Contains(document, `resource "google_compute_route"`) {
+		t.Error("contest template must not create invalid /32 google_compute_route resources inside /24 subnets")
+	}
+	if strings.Count(document, `depends_on = [google_project_iam_member.envcheck_viewer, google_network_connectivity_policy_based_route.server_hairpin]`) != 4 {
+		t.Error("all four contest servers must depend on the Policy-Based Route")
 	}
 }
 

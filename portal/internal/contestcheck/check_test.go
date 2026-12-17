@@ -2,6 +2,8 @@ package contestcheck
 
 import (
 	"testing"
+
+	networkconnectivity "google.golang.org/api/networkconnectivity/v1"
 )
 
 func goodSnapshot() Snapshot {
@@ -136,5 +138,71 @@ func TestMatchImageRef(t *testing.T) {
 	}
 	if MatchImageRef(actual, "", "projects/isucon2026/global/images/family/isucon2026-problem-server") {
 		t.Fatal("family ref without resolved ImageFamily must fail")
+	}
+}
+
+func TestNormalizeGCEStateAndStoppedOrCrossZoneTopology(t *testing.T) {
+	if got := normalizeGCEState("RUNNING"); got != "running" {
+		t.Fatalf("RUNNING -> %q", got)
+	}
+	if got := normalizeGCEState("TERMINATED"); got != "stopped" {
+		t.Fatalf("TERMINATED -> %q, want stopped", got)
+	}
+	if got := normalizeGCEState("STOPPED"); got != "stopped" {
+		t.Fatalf("STOPPED -> %q, want stopped", got)
+	}
+
+	stopped := goodSnapshot()
+	stopped.Instances[1].State = normalizeGCEState("TERMINATED")
+	if failures := Topology(stopped); len(failures) == 0 {
+		t.Fatal("stopped (TERMINATED) instance passed Topology")
+	}
+
+	crossZone := goodSnapshot()
+	crossZone.Instances[2].AZ = "asia-northeast1-b"
+	if failures := Topology(crossZone); len(failures) == 0 {
+		t.Fatal("cross-zone instance passed Topology")
+	}
+}
+
+func TestPolicyBasedRouteAndForwardingRuleNormalization(t *testing.T) {
+	if got := normalizeNetworkRef("https://www.googleapis.com/compute/v1/projects/p/global/networks/data"); got != "projects/p/global/networks/data" {
+		t.Fatalf("normalizeNetworkRef = %q", got)
+	}
+	pbrA := marshalPolicyBasedRoute(&networkconnectivity.PolicyBasedRoute{
+		Name:         "projects/123/locations/global/policyBasedRoutes/isucon2026-server-hairpin",
+		Network:      "projects/p/global/networks/data",
+		Priority:     100,
+		NextHopIlbIp: "192.168.10.20",
+		Filter: &networkconnectivity.Filter{
+			ProtocolVersion: "IPV4",
+			IpProtocol:      "ALL",
+			SrcRange:        "192.168.0.0/21",
+			DestRange:       "192.168.0.0/21",
+		},
+		VirtualMachine: &networkconnectivity.VirtualMachine{Tags: []string{"isucon-server"}},
+	})
+	pbrB := marshalPolicyBasedRoute(&networkconnectivity.PolicyBasedRoute{
+		Name:         "projects/123/locations/global/policyBasedRoutes/isucon2026-server-hairpin",
+		Network:      "projects/p/global/networks/data",
+		Priority:     100,
+		NextHopIlbIp: "192.168.10.99",
+		Filter: &networkconnectivity.Filter{
+			ProtocolVersion: "IPV4",
+			IpProtocol:      "ALL",
+			SrcRange:        "192.168.0.0/21",
+			DestRange:       "192.168.0.0/21",
+		},
+		VirtualMachine: &networkconnectivity.VirtualMachine{Tags: []string{"isucon-server"}},
+	})
+	if pbrA == pbrB {
+		t.Fatal("Policy-Based Route next_hop_ilb_ip change was not captured")
+	}
+	b := goodSnapshot()
+	c := goodSnapshot()
+	b.Routes = canonicalSet([]string{pbrA})
+	c.Routes = canonicalSet([]string{pbrB})
+	if failures := Compare(b, c); len(failures) == 0 {
+		t.Fatal("Policy-Based Route drift passed Compare")
 	}
 }

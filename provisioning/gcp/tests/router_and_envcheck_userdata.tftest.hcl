@@ -68,8 +68,18 @@ run "router_userdata_and_portal_envcheck_lockdown" {
   }
 
   assert {
-    condition     = strcontains(google_compute_instance.router["1"].metadata["user-data"], "until /usr/local/sbin/isucon-router-network --address 192.168.10.10/24 --gateway 192.168.10.1 --mtu 8896 --route 192.168.1.0/24 --route 192.168.2.0/24 --route 192.168.3.0/24 --route 192.168.4.0/24; do sleep 5; done")
-    error_message = "Router runcmd must configure data0 with MTU 8896 and all 4 team server routes before starting services."
+    condition     = strcontains(google_compute_instance.router["1"].metadata["user-data"], "until /usr/local/sbin/isucon-router-network --address 192.168.10.10/24 --gateway 192.168.10.1 --mtu 8896 --route 192.168.1.0/24 --route 192.168.2.0/24 --route 192.168.3.0/24 --route 192.168.4.0/24 --route 35.191.0.0/16 --route 130.211.0.0/22; do sleep 5; done")
+    error_message = "Router runcmd must configure data0 with MTU 8896, all 4 team server routes, and GCP health check routes before starting services."
+  }
+
+  assert {
+    condition     = strcontains(google_compute_instance.router["1"].metadata["user-data"], "isucon-data-proxy-block.service") && strcontains(google_compute_instance.router["1"].metadata["user-data"], "ip daddr { 192.168.10.10, 192.168.10.20 } tcp dport { 8080, 443, 18081 } counter drop")
+    error_message = "Router user-data must install and enable isucon-data-proxy-block.service."
+  }
+
+  assert {
+    condition     = strcontains(google_compute_instance.router["1"].metadata["user-data"], "isucon-router-ilb-vip.service") && strcontains(google_compute_instance.router["1"].metadata["user-data"], "ip route replace local 192.168.10.20/32 dev lo")
+    error_message = "Router user-data must configure local route for the ILB VIP on lo."
   }
 
   assert {
@@ -77,15 +87,20 @@ run "router_userdata_and_portal_envcheck_lockdown" {
     error_message = "Router runcmd must start isureal-router-control, isureal-router, and isureal-haproxy."
   }
 
-  # Team 1 (no portal_team_ids): no envcheck lockdown or portal labels
+  # Team 1 (no portal_team_ids): no envcheck.json or portal labels, but Router SSH lockdown is unconditional
   assert {
     condition     = google_compute_instance.server["team1-app1"].labels["role"] == "problem-server" && !contains(keys(google_compute_instance.server["team1-app1"].labels), "isucon_team_id")
     error_message = "Team without portal_team_ids must use role=problem-server and omit isucon_team_id."
   }
 
   assert {
-    condition     = !strcontains(google_compute_instance.router["1"].metadata["user-data"], "/etc/isucon/envcheck.json") && !contains(keys(google_compute_instance.router["1"].metadata), "enable-oslogin")
-    error_message = "Team without portal_team_ids must not enable Router envcheck SSH lockdown."
+    condition     = !strcontains(google_compute_instance.router["1"].metadata["user-data"], "/etc/isucon/envcheck.json") && !contains(keys(google_compute_instance.router["1"].metadata), "isucon-benchmark-host")
+    error_message = "Team without portal_team_ids must omit envcheck.json and isucon-benchmark-host."
+  }
+
+  assert {
+    condition     = google_compute_instance.router["1"].metadata["enable-oslogin"] == "FALSE" && google_compute_instance.router["1"].metadata["block-project-ssh-keys"] == "true" && strcontains(google_compute_instance.router["1"].metadata["user-data"], "bootcmd:") && strcontains(google_compute_instance.router["1"].metadata["user-data"], "/etc/default/instance_configs.cfg") && strcontains(google_compute_instance.router["1"].metadata["user-data"], "/etc/ssh/sshd_config.d/99-isucon-router-lockdown.conf")
+    error_message = "Router SSH lockdown metadata and bootcmd must be enabled unconditionally for all teams."
   }
 
   # Team 2 (with portal_team_ids): labels, metadata, envcheck.json, and Router SSH lockdown

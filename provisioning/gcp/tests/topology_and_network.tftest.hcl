@@ -48,13 +48,19 @@ run "default_single_team_topology" {
 
   # Required Google APIs enabled with disable_on_destroy = false
   assert {
-    condition     = length(google_project_service.required) == 4
-    error_message = "Expected 4 required Google APIs to be enabled."
+    condition     = length(google_project_service.required) == 5 && contains(keys(google_project_service.required), "networkconnectivity.googleapis.com")
+    error_message = "Expected 5 required Google APIs including networkconnectivity.googleapis.com."
   }
 
   assert {
     condition     = alltrue([for _, svc in google_project_service.required : svc.disable_on_destroy == false])
     error_message = "All required APIs must keep disable_on_destroy = false."
+  }
+
+  # roles/compute.viewer is omitted by default in multi-team shared projects
+  assert {
+    condition     = length(google_project_iam_member.instance_compute_viewer) == 0
+    error_message = "roles/compute.viewer must be disabled by default to prevent cross-team metadata leaks."
   }
 
   # 2-VPC topology with exact MTU configuration
@@ -99,30 +105,45 @@ run "default_single_team_topology" {
     error_message = "team1 router public subnet must be 192.168.11.0/24."
   }
 
-  # 12 directed /32 hairpin routes per team
+  # Internal Passthrough NLB + Policy-Based Route hairpin routing through Router nic1
   assert {
-    condition     = length(google_compute_route.server_peer) == 12
-    error_message = "Expected 12 directed /32 hairpin routes for 1 team."
+    condition     = google_compute_region_health_check.router_data_ilb.http_health_check[0].port == 18081 && google_compute_region_health_check.router_data_ilb.http_health_check[0].request_path == "/healthz"
+    error_message = "Router data ILB health check must probe HTTP /healthz on port 18081."
   }
 
   assert {
-    condition     = google_compute_route.server_peer["team1-app1-to-db1"].dest_range == "192.168.4.10/32"
-    error_message = "Route team1-app1-to-db1 must target db1 /32 host IP."
+    condition     = google_compute_instance_group.router["1"].network == google_compute_network.public.id
+    error_message = "Unmanaged instance group network must match Router nic0 VPC (public)."
   }
 
   assert {
-    condition     = google_compute_route.server_peer["team1-app1-to-db1"].next_hop_ip == "192.168.10.10"
-    error_message = "Route team1-app1-to-db1 must forward via Router nic1 IP 192.168.10.10."
+    condition     = google_compute_region_backend_service.router_data_ilb["1"].load_balancing_scheme == "INTERNAL" && google_compute_region_backend_service.router_data_ilb["1"].protocol == "TCP" && google_compute_region_backend_service.router_data_ilb["1"].network == google_compute_network.data.id
+    error_message = "Regional backend service must be INTERNAL TCP on data_vpc to target Router nic1."
   }
 
   assert {
-    condition     = google_compute_route.server_peer["team1-app1-to-db1"].priority == 100
-    error_message = "Hairpin routes must have priority 100."
+    condition     = google_compute_forwarding_rule.router_data_ilb["1"].load_balancing_scheme == "INTERNAL" && google_compute_forwarding_rule.router_data_ilb["1"].ip_protocol == "TCP" && google_compute_forwarding_rule.router_data_ilb["1"].all_ports == true && google_compute_forwarding_rule.router_data_ilb["1"].allow_global_access == true && google_compute_forwarding_rule.router_data_ilb["1"].ip_address == "192.168.10.20"
+    error_message = "Next-hop ILB forwarding rule must use INTERNAL TCP, all_ports=true, allow_global_access=true, and VIP 192.168.10.20."
   }
 
   assert {
-    condition     = contains(google_compute_route.server_peer["team1-app1-to-db1"].tags, "team1-app1")
-    error_message = "Hairpin route must be scoped to source server tag."
+    condition     = length(google_network_connectivity_policy_based_route.server_hairpin) == 1 && google_network_connectivity_policy_based_route.server_hairpin["1"].next_hop_ilb_ip == "192.168.10.20" && google_network_connectivity_policy_based_route.server_hairpin["1"].priority == 101
+    error_message = "Team 1 Policy-Based Route must point to ILB VIP 192.168.10.20 with priority 101."
+  }
+
+  assert {
+    condition     = google_network_connectivity_policy_based_route.server_hairpin["1"].filter[0].protocol_version == "IPV4" && google_network_connectivity_policy_based_route.server_hairpin["1"].filter[0].ip_protocol == "ALL" && google_network_connectivity_policy_based_route.server_hairpin["1"].filter[0].src_range == "192.168.0.0/21" && google_network_connectivity_policy_based_route.server_hairpin["1"].filter[0].dest_range == "192.168.0.0/21"
+    error_message = "Team 1 PBR filter must match IPV4 ALL traffic within 192.168.0.0/21."
+  }
+
+  assert {
+    condition     = contains(google_network_connectivity_policy_based_route.server_hairpin["1"].virtual_machine[0].tags, "team1-server")
+    error_message = "Team 1 PBR must scope to team1-server tag only (excluding Router)."
+  }
+
+  assert {
+    condition     = contains(google_compute_firewall.router_data_health_check.source_ranges, "35.191.0.0/16") && contains(google_compute_firewall.router_data_health_check.source_ranges, "130.211.0.0/22") && contains(google_compute_firewall.router_data_health_check.target_tags, "isucon2026-router-data")
+    error_message = "data_vpc firewall must allow GCP health check probes to Router data tag."
   }
 
   # Router VM specs & dual-NIC layout

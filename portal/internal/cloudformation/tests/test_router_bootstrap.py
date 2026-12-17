@@ -53,6 +53,7 @@ class RouterBootstrapTest(unittest.TestCase):
             )
             ready = json.dumps(
                 [{"dst": f"192.168.{n}.0/24"} for n in range(1, 5)]
+                + [{"dst": "35.191.0.0/16"}, {"dst": "130.211.0.0/22"}]
             ).encode()
             with (
                 patch.object(bootstrap, "Path", path),
@@ -71,10 +72,10 @@ class RouterBootstrapTest(unittest.TestCase):
             data = json.loads(path("/etc/netplan/90-isucon.yaml").read_text())[
                 "network"
             ]["ethernets"]["data0"]
-            self.assertEqual(data["addresses"], ["192.168.10.10/24"])
+            self.assertEqual(data["addresses"], ["192.168.10.10/24", "192.168.10.20/32"])
             self.assertEqual(data["mtu"], 8896)
             self.assertFalse(data["dhcp4"])
-            self.assertEqual(len(data["routes"]), 4)
+            self.assertEqual(len(data["routes"]), 6)
             self.assertEqual(run.call_count, 4)
             self.assertEqual(
                 path("/etc/netplan/90-isucon.yaml").stat().st_mode & 0o777, 0o600

@@ -186,6 +186,14 @@ func extractPortalCredentials(t *testing.T, template string) []byte {
 	return nil
 }
 
+func TestCloudFormationContestTemplateRequiresRouterImage(t *testing.T) {
+	cfg := cfnConfig(t)
+	cfg.RouterImage = "   "
+	if _, err := cloudformation.ContestTemplate(cfg, 1, "asia-northeast1-a", time.Now()); err == nil {
+		t.Error("contest template without router image must fail")
+	}
+}
+
 func TestContestTemplateProvides2026Topology(t *testing.T) {
 	cfg := cfnConfig(t)
 	document, err := cloudformation.ContestTemplate(cfg, 42, "asia-northeast1-b", time.Now())
@@ -196,8 +204,11 @@ func TestContestTemplateProvides2026Topology(t *testing.T) {
 		`resource "google_compute_instance"`:                        5,
 		`resource "google_compute_address"`:                         5,
 		`resource "google_compute_subnetwork"`:                      6,
-		`resource "google_compute_route"`:                           12,
-		`next_hop_ip = "192.168.10.10"`:                             12,
+		`resource "google_compute_route"`:                           0,
+		`resource "google_compute_instance_group"`:                  1,
+		`resource "google_compute_region_backend_service"`:          1,
+		`resource "google_compute_forwarding_rule"`:                 1,
+		`resource "google_network_connectivity_policy_based_route"`: 1,
 		"path: /etc/systemd/system/isucon-register.service\n":       5,
 		"systemctl enable --now --no-block isucon-register.service": 5,
 	} {
@@ -210,13 +221,22 @@ func TestContestTemplateProvides2026Topology(t *testing.T) {
 		`image = "projects/isucon2026/global/images/isucon2026-router"`,
 		"can_ip_forward = true",
 		"ROUTER_TEAM_NUMBER=42",
+		"ROUTER_STATUS_LISTEN_ADDRESS=0.0.0.0:18081",
 		"app.team42-gcp.127.0.0.1.nip.io",
 		"ISUREAL_DB_HOST=192.168.4.10",
 		"provisioned_iops       = 6000",
 		"provisioned_throughput = 200",
 		`output "router_public_ip"`,
 		"value = google_compute_address.router.address",
-		`direction          = "EGRESS"`,
+		`direction = "EGRESS"`,
+		`"${google_compute_address.app1.address}/32"`,
+		`"${google_compute_address.app2.address}/32"`,
+		`"${google_compute_address.app3.address}/32"`,
+		`"${google_compute_address.db1.address}/32"`,
+		`ip_address            = "192.168.10.20"`,
+		`allow_global_access   = true`,
+		`src_range        = "192.168.0.0/21"`,
+		`dest_range       = "192.168.0.0/21"`,
 		"deny {",
 	} {
 		if !strings.Contains(document, want) {

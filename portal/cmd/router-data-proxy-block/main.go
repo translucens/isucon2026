@@ -41,7 +41,7 @@ const (
 )
 
 // blockCommand is the command the Router user-data in contest.tf.tmpl runs.
-const blockCommand = `sudo sh -c 'mkdir -p /etc/isucon && printf "%s\n" "table inet isucon_data_proxy_block" "delete table inet isucon_data_proxy_block" "table inet isucon_data_proxy_block {" "  chain input {" "    type filter hook input priority filter; policy accept;" "    ip daddr 192.168.10.10 tcp dport { 8080, 443 } counter drop" "  }" "}" >/etc/isucon/data-proxy-block.nft && printf "%s\n" "[Unit]" "Description=Drop HTTP(S) to the Router data interface" "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/usr/sbin/nft -f /etc/isucon/data-proxy-block.nft" "[Install]" "WantedBy=multi-user.target" >/etc/systemd/system/isucon-data-proxy-block.service && systemctl daemon-reload && systemctl enable isucon-data-proxy-block.service && systemctl restart isucon-data-proxy-block.service && nft list table inet isucon_data_proxy_block'`
+const blockCommand = `sudo sh -c 'mkdir -p /etc/isucon && printf "%s\n" "table inet isucon_data_proxy_block" "delete table inet isucon_data_proxy_block" "table inet isucon_data_proxy_block {" "  chain input {" "    type filter hook input priority filter; policy accept;" "    ip saddr { 35.191.0.0/16, 130.211.0.0/22 } tcp dport 18081 accept" "    ip daddr { 192.168.10.10, 192.168.10.20 } tcp dport { 8080, 443, 18081 } counter drop" "  }" "}" >/etc/isucon/data-proxy-block.nft && printf "%s\n" "[Unit]" "Description=Drop HTTP(S) and status probes from servers to the Router data interface" "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/usr/sbin/nft -f /etc/isucon/data-proxy-block.nft" "[Install]" "WantedBy=multi-user.target" >/etc/systemd/system/isucon-data-proxy-block.service && systemctl daemon-reload && systemctl enable isucon-data-proxy-block.service && systemctl restart isucon-data-proxy-block.service && nft list table inet isucon_data_proxy_block'`
 
 // nftRules and unitFile are the files blockCommand writes.
 const nftRules = `table inet isucon_data_proxy_block
@@ -49,13 +49,14 @@ delete table inet isucon_data_proxy_block
 table inet isucon_data_proxy_block {
   chain input {
     type filter hook input priority filter; policy accept;
-    ip daddr 192.168.10.10 tcp dport { 8080, 443 } counter drop
+    ip saddr { 35.191.0.0/16, 130.211.0.0/22 } tcp dport 18081 accept
+    ip daddr { 192.168.10.10, 192.168.10.20 } tcp dport { 8080, 443, 18081 } counter drop
   }
 }
 `
 
 const unitFile = `[Unit]
-Description=Drop HTTP(S) to the Router data interface
+Description=Drop HTTP(S) and status probes from servers to the Router data interface
 [Service]
 Type=oneshot
 RemainAfterExit=yes
@@ -68,7 +69,8 @@ WantedBy=multi-user.target
 const expectedTable = "table inet isucon_data_proxy_block {\n" +
 	"\tchain input {\n" +
 	"\t\ttype filter hook input priority filter; policy accept;\n" +
-	"\t\tip daddr 192.168.10.10 tcp dport { 443, 8080 } counter drop\n" +
+	"\t\tip saddr { 35.191.0.0/16, 130.211.0.0/22 } tcp dport 18081 accept\n" +
+	"\t\tip daddr { 192.168.10.10, 192.168.10.20 } tcp dport { 443, 8080, 18081 } counter drop\n" +
 	"\t}\n" +
 	"}\n"
 

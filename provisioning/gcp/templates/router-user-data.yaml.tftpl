@@ -1,4 +1,16 @@
 #cloud-config
+bootcmd:
+  - |
+    set -eu
+    mkdir -p /etc/default /etc/ssh/sshd_config.d
+    printf '%s' '${base64encode(guest_agent_lockdown_config)}' | base64 -d > /etc/default/instance_configs.cfg
+    chmod 0644 /etc/default/instance_configs.cfg
+    printf '%s' '${base64encode(sshd_lockdown_config)}' | base64 -d > /etc/ssh/sshd_config.d/99-isucon-router-lockdown.conf
+    chmod 0644 /etc/ssh/sshd_config.d/99-isucon-router-lockdown.conf
+    systemctl try-restart google-guest-agent.service || true
+    systemctl daemon-reload
+    systemctl try-restart ssh.service || systemctl try-restart sshd.service || true
+    find /home -mindepth 3 -maxdepth 3 -path '/home/*/.ssh/authorized_keys' ! -path '/home/isuadmin/.ssh/authorized_keys' -delete 2>/dev/null || true
 write_files:
 %{ if envcheck_json != "" ~}
   - path: /etc/isucon/envcheck.json
@@ -6,16 +18,6 @@ write_files:
     permissions: "0600"
     owner: root:root
     content: ${base64encode(envcheck_json)}
-  - path: /etc/default/instance_configs.cfg
-    encoding: b64
-    permissions: "0644"
-    owner: root:root
-    content: ${base64encode(guest_agent_lockdown_config)}
-  - path: /etc/ssh/sshd_config.d/99-isucon-router-lockdown.conf
-    encoding: b64
-    permissions: "0644"
-    owner: root:root
-    content: ${base64encode(sshd_lockdown_config)}
 %{ endif ~}
   - path: /etc/cloud/cloud.cfg.d/99-isucon-router-network.cfg
     encoding: b64
@@ -37,6 +39,48 @@ write_files:
     permissions: "0755"
     owner: root:root
     content: ${base64encode(router_network_script)}
+  - path: /etc/isucon/data-proxy-block.nft
+    permissions: "0644"
+    owner: root:root
+    content: |
+      table inet isucon_data_proxy_block
+      delete table inet isucon_data_proxy_block
+      table inet isucon_data_proxy_block {
+        chain input {
+          type filter hook input priority filter; policy accept;
+          ip saddr { ${join(", ", health_check_cidrs)} } tcp dport ${router_status_port} accept
+          ip daddr { ${router_data_ip}, ${router_data_ilb_ip} } tcp dport { 8080, 443, ${router_status_port} } counter drop
+        }
+      }
+  - path: /etc/systemd/system/isucon-data-proxy-block.service
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Drop HTTP(S) and status probes from servers to the Router data interface
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/isucon/data-proxy-block.nft
+
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/systemd/system/isucon-router-ilb-vip.service
+    permissions: "0644"
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Configure local route for ISUCON router data ILB VIP
+      After=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/ip route replace local ${router_data_ilb_ip}/32 dev lo
+
+      [Install]
+      WantedBy=multi-user.target
   - path: /etc/isucon/router.env
     encoding: b64
     permissions: "0640"
@@ -53,12 +97,6 @@ write_files:
     owner: root:isureal-router
     content: ${base64encode(tls_pem)}
 runcmd:
-%{ if envcheck_json != "" ~}
-  - "systemctl try-restart google-guest-agent.service || true"
-  - "systemctl daemon-reload"
-  - "systemctl try-restart ssh.service || systemctl try-restart sshd.service || true"
-  - "find /home -mindepth 3 -maxdepth 3 -path '/home/*/.ssh/authorized_keys' ! -path '/home/isuadmin/.ssh/authorized_keys' -delete 2>/dev/null || true"
-%{ endif ~}
 %{ if length(admin_ssh_public_keys) > 0 ~}
   - "id -u isuadmin >/dev/null 2>&1 || useradd --create-home --shell /bin/bash isuadmin"
   - "printf '%s\\n' 'isuadmin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-isuadmin"
@@ -68,5 +106,8 @@ runcmd:
   - "chown isuadmin:isuadmin /home/isuadmin/.ssh/authorized_keys"
   - "chmod 600 /home/isuadmin/.ssh/authorized_keys"
 %{ endif ~}
-  - until ${router_network_script_path} --address ${router_data_ip}/24 --gateway ${router_data_gateway} --mtu ${data_mtu}%{ for cidr in server_subnet_cidrs } --route ${cidr}%{ endfor }; do sleep 5; done
+  - systemctl daemon-reload
+  - systemctl enable --now isucon-data-proxy-block.service
+  - systemctl enable --now isucon-router-ilb-vip.service
+  - until ${router_network_script_path} --address ${router_data_ip}/24 --gateway ${router_data_gateway} --mtu ${data_mtu}%{ for cidr in server_subnet_cidrs } --route ${cidr}%{ endfor }%{ for cidr in health_check_cidrs } --route ${cidr}%{ endfor }; do sleep 5; done
   - systemctl enable --now isureal-router-control isureal-router isureal-haproxy

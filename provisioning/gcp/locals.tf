@@ -1,10 +1,12 @@
 locals {
-  app_http_port  = 80
-  public_vpc_mtu = 1460
-  data_vpc_mtu   = 8896
-  iap_cidr       = "35.235.240.0/20"
-  image_project  = var.image_project_id != "" ? var.image_project_id : var.project_id
-  is_hyperdisk   = startswith(var.disk_type, "hyperdisk-")
+  app_http_port      = 80
+  router_status_port = 18081
+  public_vpc_mtu     = 1460
+  data_vpc_mtu       = 8896
+  iap_cidr           = "35.235.240.0/20"
+  health_check_cidrs = ["35.191.0.0/16", "130.211.0.0/22"]
+  image_project      = var.image_project_id != "" ? var.image_project_id : var.project_id
+  is_hyperdisk       = startswith(var.disk_type, "hyperdisk-")
 
   common_labels = {
     project    = "isucon2026"
@@ -23,7 +25,7 @@ locals {
   router_network_script_path      = "/usr/local/sbin/isucon-router-network"
   router_tls_certificate_path     = "/etc/isucon/haproxy/tls/server.pem"
   router_guest_agent_lockdown_cfg = "[Accounts]\ndeprovision_remove = false\n\n[Daemons]\naccounts_daemon = false\n"
-  router_sshd_lockdown_cfg        = "AuthorizedKeysCommand none\n"
+  router_sshd_lockdown_cfg        = "AuthorizedKeysCommand none\nAuthorizedKeysCommandUser nobody\n"
 
   server_specs = [
     { id = "app1", index = 1, region = "asia", is_database = false },
@@ -35,7 +37,9 @@ locals {
   team_numbers = [for n in range(1, var.team_count + 1) : n]
 
   # Team n (1-based) uses 192.168.(16*(n-1)+k).0/24:
-  # k = 1..4 for servers, 10 for Router data NIC (nic1), 11 for Router public NIC (nic0).
+  # k = 1..4 for servers (covered by 192.168.(16*(n-1)).0/21),
+  # 10 for Router data NIC (nic1 = .10, next-hop ILB VIP = .20),
+  # 11 for Router public NIC (nic0 = .10).
   teams = {
     for n in local.team_numbers : tostring(n) => {
       number                    = n
@@ -43,8 +47,10 @@ locals {
       prefix                    = "team${n}"
       domain                    = "team${n}-gcp.127.0.0.1.nip.io"
       app_hostname              = "app.team${n}-gcp.127.0.0.1.nip.io"
+      server_supernet_cidr      = "192.168.${16 * (n - 1)}.0/21"
       router_data_subnet_cidr   = "192.168.${16 * (n - 1) + 10}.0/24"
       router_data_ip            = "192.168.${16 * (n - 1) + 10}.10"
+      router_data_ilb_ip        = "192.168.${16 * (n - 1) + 10}.20"
       router_data_gateway       = "192.168.${16 * (n - 1) + 10}.1"
       router_public_subnet_cidr = "192.168.${16 * (n - 1) + 11}.0/24"
       router_public_ip          = "192.168.${16 * (n - 1) + 11}.10"
@@ -118,24 +124,6 @@ locals {
     for k, s in local.team_servers : k => s if s.instances_enabled
   }
 
-  # 12 directed /32 static routes per team in data_vpc so server-to-server traffic
-  # always hairpins through Router nic1 (overriding GCE /24 subnet routes).
-  server_peer_routes = merge([
-    for k, t in local.teams : merge([
-      for src in local.server_specs : {
-        for dst in local.server_specs : "${t.prefix}-${src.id}-to-${dst.id}" => {
-          team_number = t.number
-          prefix      = t.prefix
-          src_id      = src.id
-          dst_id      = dst.id
-          src_tag     = "${t.prefix}-${src.id}"
-          dest_range  = "${t.servers[dst.id].service_ip}/32"
-          next_hop_ip = t.router_data_ip
-        } if dst.id != src.id
-      }
-    ]...)
-  ]...)
-
   team_envcheck_json = {
     for k, t in local.teams : k => (
       t.portal_team_id == null ? "" : jsonencode({
@@ -157,7 +145,7 @@ locals {
       [
         "ROUTER_PORTAL_ENDPOINT=http://127.0.0.1:18082",
         "ROUTER_TEAM_NUMBER=${t.number}",
-        "ROUTER_STATUS_LISTEN_ADDRESS=${t.router_public_ip}:18081",
+        "ROUTER_STATUS_LISTEN_ADDRESS=0.0.0.0:${local.router_status_port}",
         "ROUTER_HTTP_LISTEN_ADDRESS=0.0.0.0:8080",
         "ROUTER_HTTPS_LISTEN_ADDRESS=0.0.0.0:443",
         "ROUTER_TLS_CERTIFICATE=${local.router_tls_certificate_path}",

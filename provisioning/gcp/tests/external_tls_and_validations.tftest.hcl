@@ -24,14 +24,20 @@ run "external_tls_and_direct_ssh_and_pd_ssd" {
   command = apply
 
   variables {
-    project_id      = "isucon2026-test"
-    team_count      = 1
-    service_image   = "projects/isucon2026-test/global/images/isucon2026-problem-server-v1"
-    router_image    = "projects/isucon2026-test/global/images/isucon2026-router-v1"
-    tls_certificate = "EXTERNAL-CERT"
-    tls_private_key = "EXTERNAL-KEY"
-    disk_type       = "pd-ssd"
-    ssh_cidrs       = ["198.51.100.5/32"]
+    project_id                     = "isucon2026-test"
+    team_count                     = 1
+    service_image                  = "projects/isucon2026-test/global/images/isucon2026-problem-server-v1"
+    router_image                   = "projects/isucon2026-test/global/images/isucon2026-router-v1"
+    tls_certificate                = "EXTERNAL-CERT"
+    tls_private_key                = "EXTERNAL-KEY"
+    disk_type                      = "pd-ssd"
+    ssh_cidrs                      = ["198.51.100.5/32"]
+    enable_instance_compute_viewer = true
+  }
+
+  assert {
+    condition     = length(google_project_iam_member.instance_compute_viewer) == 1 && google_project_iam_member.instance_compute_viewer[0].role == "roles/compute.viewer"
+    error_message = "enable_instance_compute_viewer = true must grant roles/compute.viewer."
   }
 
   assert {
@@ -87,5 +93,21 @@ run "rejects_invalid_server_key" {
 
   expect_failures = [
     var.team_server_machine_types,
+  ]
+}
+
+run "rejects_wildcard_ssh_cidr" {
+  command = plan
+
+  variables {
+    project_id    = "isucon2026-test"
+    team_count    = 1
+    service_image = "projects/isucon2026-test/global/images/isucon2026-problem-server-v1"
+    router_image  = "projects/isucon2026-test/global/images/isucon2026-router-v1"
+    ssh_cidrs     = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [
+    var.ssh_cidrs,
   ]
 }

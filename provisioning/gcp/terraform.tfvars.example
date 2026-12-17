@@ -12,8 +12,12 @@ client_cidrs = [
   "203.0.113.10/32",
 ]
 
-# Optional: leave empty to use Cloud IAP (`gcloud compute ssh --tunnel-through-iap`) only
+# Optional: leave empty to use Cloud IAP (`gcloud compute ssh --tunnel-through-iap`) only.
+# Never put 0.0.0.0/0 or GCE server external IP ranges here (prevents tc bypass).
 ssh_cidrs = []
+
+# Leave false in multi-team projects so contestants cannot inspect other teams' VM metadata.
+# enable_instance_compute_viewer = false
 
 # Optional: pin explicit image names/self-links instead of resolving latest image family
 # service_image = "projects/isucon2026-contest/global/images/isucon2026-problem-server-20260101000000"

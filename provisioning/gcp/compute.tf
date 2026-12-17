@@ -24,6 +24,7 @@ resource "google_compute_instance" "router" {
 
   tags = [
     "isucon2026-router-public",
+    "isucon2026-router-data",
     "${each.value.prefix}-router-data",
   ]
 
@@ -68,11 +69,16 @@ resource "google_compute_instance" "router" {
 
   metadata = merge(
     {
+      "enable-oslogin"         = "FALSE"
+      "block-project-ssh-keys" = "true"
       user-data = templatefile("${path.module}/templates/router-user-data.yaml.tftpl", {
         router_data_ip                 = each.value.router_data_ip
+        router_data_ilb_ip             = each.value.router_data_ilb_ip
         router_data_gateway            = each.value.router_data_gateway
         data_mtu                       = local.data_vpc_mtu
         server_subnet_cidrs            = [for s in local.server_specs : each.value.servers[s.id].subnet_cidr]
+        health_check_cidrs             = local.health_check_cidrs
+        router_status_port             = local.router_status_port
         router_env                     = local.router_env[each.key]
         router_control_env             = local.router_control_env[each.key]
         tls_pem                        = "${trimspace(local.team_tls[each.key].certificate)}\n${trimspace(local.team_tls[each.key].private_key)}\n"
@@ -90,9 +96,7 @@ resource "google_compute_instance" "router" {
       })
     },
     each.value.portal_team_id != null ? {
-      "isucon-benchmark-host"  = each.value.app_hostname
-      "enable-oslogin"         = "FALSE"
-      "block-project-ssh-keys" = "true"
+      "isucon-benchmark-host" = each.value.app_hostname
     } : {},
   )
 
@@ -179,5 +183,5 @@ resource "google_compute_instance" "server" {
     scopes = ["cloud-platform"]
   }
 
-  depends_on = [google_compute_route.server_peer]
+  depends_on = [google_network_connectivity_policy_based_route.server_hairpin]
 }

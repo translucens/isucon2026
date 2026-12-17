@@ -44,7 +44,14 @@ func TestValidateEnvironment(t *testing.T) {
 		{"duplicate name", func(e *environment) { e.Instances[1].Name = e.Instances[0].Name }},
 		{"wrong image", func(e *environment) { e.Instances[0].Image = "projects/isucon2026/global/images/other" }},
 		{"wrong zone", func(e *environment) { e.Instances[0].Zone = "asia-northeast1-b" }},
-		{"stopped instance", func(e *environment) { e.Instances[0].State = "stopped" }},
+		{"stopped instance", func(e *environment) { e.Instances[0].State = normalizeState("TERMINATED") }},
+		{"extra stopped instance", func(e *environment) {
+			extra := e.Instances[0]
+			extra.ID = "1006"
+			extra.Name = "isucon2026-extra"
+			extra.State = normalizeState("TERMINATED")
+			e.Instances = append(e.Instances, extra)
+		}},
 		{"extra volume", func(e *environment) { e.Instances[0].VolumeCount = 2 }},
 		{"wrong disk size", func(e *environment) { e.Instances[0].VolumeSize = 20 }},
 		{"wrong disk type", func(e *environment) { e.Instances[0].VolumeType = "pd-standard" }},
@@ -58,6 +65,9 @@ func TestValidateEnvironment(t *testing.T) {
 				t.Fatal("invalid environment passed")
 			}
 		})
+	}
+	if got := normalizeState("TERMINATED"); got != "stopped" {
+		t.Fatalf("normalizeState(TERMINATED) = %q, want stopped", got)
 	}
 	if failures := validate(validEnvironment(), info); len(failures) > 0 {
 		t.Fatalf("valid environment: %v", failures)

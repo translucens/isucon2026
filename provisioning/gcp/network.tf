@@ -61,21 +61,97 @@ resource "google_compute_address" "router_public" {
   depends_on = [google_project_service.required]
 }
 
-# ---- Hairpin /32 static routes in data_vpc ----
-# GCE /24 subnet routes always beat /24 static routes, so peer server traffic is
-# routed via /32 host destinations to Router nic1 (which has can_ip_forward = true).
+# ---- Hairpin Policy-Based Routes via per-team Internal Passthrough NLB ----
+# GCP VPC rejects static routes whose dest_range falls within a local subnet
+# CIDR and always prefers local subnet routes over static routes. Policy-Based
+# Routes evaluate before subnet routes and redirect server-to-server traffic
+# (192.168.(16*(n-1)).0/21) to a global-access Internal Passthrough NLB backed
+# by the team's Router VM (targeting nic1 in data_vpc). Router itself lacks the
+# teamN-server tag, so its forwarded packets follow normal data_vpc subnet
+# routes directly to the destination server.
 
-resource "google_compute_route" "server_peer" {
-  for_each = local.server_peer_routes
+resource "google_compute_region_health_check" "router_data_ilb" {
+  name                = "isucon2026-router-data-hc"
+  region              = var.region
+  check_interval_sec  = 5
+  timeout_sec         = 5
+  healthy_threshold   = 2
+  unhealthy_threshold = 2
 
-  name        = "isucon2026-${each.key}"
-  network     = google_compute_network.data.id
-  dest_range  = each.value.dest_range
-  next_hop_ip = each.value.next_hop_ip
-  priority    = 100
-  tags        = [each.value.src_tag]
+  http_health_check {
+    port         = local.router_status_port
+    request_path = "/healthz"
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+# Unmanaged instance group network must match backend VMs' nic0 VPC (public_vpc);
+# the regional backend service below sets network = data_vpc so GCP delivers
+# load-balanced traffic and health checks to Router nic1 (data0).
+resource "google_compute_instance_group" "router" {
+  for_each = local.enabled_teams
+
+  name      = "isucon2026-${each.value.prefix}-router"
+  zone      = var.zone
+  network   = google_compute_network.public.id
+  instances = [google_compute_instance.router[each.key].self_link]
+}
+
+resource "google_compute_region_backend_service" "router_data_ilb" {
+  for_each = local.enabled_teams
+
+  name                  = "isucon2026-${each.value.prefix}-router-data-ilb"
+  region                = var.region
+  load_balancing_scheme = "INTERNAL"
+  protocol              = "TCP"
+  network               = google_compute_network.data.id
+  health_checks         = [google_compute_region_health_check.router_data_ilb.id]
+
+  backend {
+    group = google_compute_instance_group.router[each.key].id
+  }
+}
+
+# Next-hop ILBs must NOT use L3_DEFAULT; GCP automatically forwards all VPC
+# protocols (TCP, UDP, ICMP) on all ports when an ILB is a route next hop.
+# allow_global_access = true is required by Policy-Based Routes.
+resource "google_compute_forwarding_rule" "router_data_ilb" {
+  for_each = local.enabled_teams
+
+  name                  = "isucon2026-${each.value.prefix}-router-data-ilb"
+  region                = var.region
+  load_balancing_scheme = "INTERNAL"
+  ip_protocol           = "TCP"
+  all_ports             = true
+  allow_global_access   = true
+  backend_service       = google_compute_region_backend_service.router_data_ilb[each.key].id
+  network               = google_compute_network.data.id
+  subnetwork            = google_compute_subnetwork.router_data[each.key].id
+  ip_address            = each.value.router_data_ilb_ip
+}
+
+resource "google_network_connectivity_policy_based_route" "server_hairpin" {
+  for_each = local.enabled_teams
+
+  name            = "isucon2026-${each.value.prefix}-server-hairpin"
+  network         = google_compute_network.data.id
+  priority        = 100 + each.value.number
+  next_hop_ilb_ip = google_compute_forwarding_rule.router_data_ilb[each.key].ip_address
+
+  filter {
+    protocol_version = "IPV4"
+    ip_protocol      = "ALL"
+    src_range        = each.value.server_supernet_cidr
+    dest_range       = each.value.server_supernet_cidr
+  }
+
+  virtual_machine {
+    tags = ["${each.value.prefix}-server"]
+  }
 
   depends_on = [
+    google_project_service.required,
     google_compute_subnetwork.router_data,
     google_compute_subnetwork.server,
   ]
@@ -114,6 +190,20 @@ resource "google_compute_firewall" "router_public_iap_ssh" {
 }
 
 # ---- Firewalls in data_vpc ----
+
+resource "google_compute_firewall" "router_data_health_check" {
+  name          = "isucon2026-router-data-health-check"
+  network       = google_compute_network.data.id
+  direction     = "INGRESS"
+  priority      = 1000
+  source_ranges = local.health_check_cidrs
+  target_tags   = ["isucon2026-router-data"]
+
+  allow {
+    protocol = "tcp"
+    ports    = [tostring(local.router_status_port)]
+  }
+}
 
 resource "google_compute_firewall" "router_data_ingress" {
   for_each = local.teams

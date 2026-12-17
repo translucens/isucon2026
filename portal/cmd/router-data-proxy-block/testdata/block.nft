@@ -3,6 +3,7 @@ delete table inet isucon_data_proxy_block
 table inet isucon_data_proxy_block {
   chain input {
     type filter hook input priority filter; policy accept;
-    ip daddr 192.168.10.10 tcp dport { 8080, 443 } counter drop
+    ip saddr { 35.191.0.0/16, 130.211.0.0/22 } tcp dport 18081 accept
+    ip daddr { 192.168.10.10, 192.168.10.20 } tcp dport { 8080, 443, 18081 } counter drop
   }
 }

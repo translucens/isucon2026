@@ -45,6 +45,11 @@ resource "google_project_service" "iam" {
   disable_on_destroy = false
 }
 
+resource "google_project_service" "networkconnectivity" {
+  service            = "networkconnectivity.googleapis.com"
+  disable_on_destroy = false
+}
+
 resource "google_service_account" "envcheck" {
   account_id   = "isucon2026-contest-{{.TeamID}}"
   display_name = "ISUCON2026 Contest Environment Check"
@@ -104,6 +109,19 @@ resource "google_compute_firewall" "router_public_ingress" {
   }
 }
 
+resource "google_compute_firewall" "router_data_health_check" {
+  name          = "isucon2026-router-data-health-check"
+  network       = google_compute_network.data_vpc.id
+  direction     = "INGRESS"
+  source_ranges = ["35.191.0.0/16", "130.211.0.0/22"]
+  target_tags   = ["isucon-router"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["18081"]
+  }
+}
+
 resource "google_compute_firewall" "router_data_ingress" {
   name          = "isucon2026-router-data-ingress"
   network       = google_compute_network.data_vpc.id
@@ -142,16 +160,99 @@ resource "google_compute_firewall" "server_internal_ingress" {
 }
 
 resource "google_compute_firewall" "server_block_router_public" {
-  name               = "isucon2026-server-block-router-public"
-  network            = google_compute_network.data_vpc.id
-  direction          = "EGRESS"
-  priority           = 100
-  destination_ranges = ["${google_compute_address.router.address}/32", "192.168.11.0/24"]
-  target_tags        = ["isucon-server"]
+  name      = "isucon2026-server-block-router-public"
+  network   = google_compute_network.data_vpc.id
+  direction = "EGRESS"
+  priority  = 100
+  destination_ranges = [
+    "${google_compute_address.router.address}/32",
+    "${google_compute_address.app1.address}/32",
+    "${google_compute_address.app2.address}/32",
+    "${google_compute_address.app3.address}/32",
+    "${google_compute_address.db1.address}/32",
+    "192.168.11.0/24",
+  ]
+  target_tags = ["isucon-server"]
 
   deny {
     protocol = "all"
   }
+}
+
+resource "google_compute_region_health_check" "router_data_ilb" {
+  name                = "isucon2026-router-data-hc"
+  region              = "{{.Region}}"
+  check_interval_sec  = 5
+  timeout_sec         = 5
+  healthy_threshold   = 2
+  unhealthy_threshold = 2
+
+  http_health_check {
+    port         = 18081
+    request_path = "/healthz"
+  }
+
+  depends_on = [google_project_service.compute]
+}
+
+resource "google_compute_instance_group" "router" {
+  name      = "isucon2026-contest-router"
+  zone      = "{{.Zone}}"
+  network   = google_compute_network.public_vpc.id
+  instances = [google_compute_instance.router.self_link]
+}
+
+resource "google_compute_region_backend_service" "router_data_ilb" {
+  name                  = "isucon2026-router-data-ilb"
+  region                = "{{.Region}}"
+  load_balancing_scheme = "INTERNAL"
+  protocol              = "TCP"
+  network               = google_compute_network.data_vpc.id
+  health_checks         = [google_compute_region_health_check.router_data_ilb.id]
+
+  backend {
+    group = google_compute_instance_group.router.id
+  }
+}
+
+resource "google_compute_forwarding_rule" "router_data_ilb" {
+  name                  = "isucon2026-router-data-ilb"
+  region                = "{{.Region}}"
+  load_balancing_scheme = "INTERNAL"
+  ip_protocol           = "TCP"
+  all_ports             = true
+  allow_global_access   = true
+  backend_service       = google_compute_region_backend_service.router_data_ilb.id
+  network               = google_compute_network.data_vpc.id
+  subnetwork            = google_compute_subnetwork.router_data.id
+  ip_address            = "192.168.10.20"
+}
+
+resource "google_network_connectivity_policy_based_route" "server_hairpin" {
+  name            = "isucon2026-server-hairpin"
+  network         = google_compute_network.data_vpc.id
+  priority        = 100
+  next_hop_ilb_ip = google_compute_forwarding_rule.router_data_ilb.ip_address
+
+  filter {
+    protocol_version = "IPV4"
+    ip_protocol      = "ALL"
+    src_range        = "192.168.0.0/21"
+    dest_range       = "192.168.0.0/21"
+  }
+
+  virtual_machine {
+    tags = ["isucon-server"]
+  }
+
+  depends_on = [
+    google_project_service.networkconnectivity,
+    google_compute_subnetwork.router_data,
+    google_compute_subnetwork.app1,
+    google_compute_subnetwork.app2,
+    google_compute_subnetwork.app3,
+    google_compute_subnetwork.db1,
+  ]
 }
 {{range .ContestServers}}
 resource "google_compute_subnetwork" "{{.ID}}" {
@@ -166,17 +267,7 @@ resource "google_compute_address" "{{.ID}}" {
   region     = "{{$.Region}}"
   depends_on = [google_project_service.compute]
 }
-{{$server := .}}{{range $.ContestServers}}{{if ne .Number $server.Number}}
-resource "google_compute_route" "{{$server.ID}}_to_{{.ID}}" {
-  name        = "isucon2026-{{$server.ID}}-to-{{.ID}}"
-  network     = google_compute_network.data_vpc.id
-  dest_range  = "192.168.{{.Number}}.10/32"
-  next_hop_ip = "192.168.10.10"
-  priority    = 100
-  tags        = ["isucon-{{$server.ID}}"]
-  depends_on  = [google_compute_subnetwork.{{.ID}}, google_compute_instance.router]
-}
-{{end}}{{end}}
+
 resource "google_compute_instance" "{{.ID}}" {
   name         = "isucon2026-contest-{{.Number}}"
   machine_type = "{{.MachineType}}"
@@ -249,7 +340,7 @@ resource "google_compute_instance" "{{.ID}}" {
     EOT
   }
 
-  depends_on = [google_project_iam_member.envcheck_viewer{{range $.ContestServers}}{{if ne .Number $server.Number}}, google_compute_route.{{$server.ID}}_to_{{.ID}}{{end}}{{end}}]
+  depends_on = [google_project_iam_member.envcheck_viewer, google_network_connectivity_policy_based_route.server_hairpin]
 }
 
 output "{{.ID}}_public_ip" {
@@ -333,7 +424,7 @@ resource "google_compute_instance" "router" {
         content: |
           ROUTER_PORTAL_ENDPOINT=http://127.0.0.1:18082
           ROUTER_TEAM_NUMBER={{.TeamID}}
-          ROUTER_STATUS_LISTEN_ADDRESS=192.168.11.10:18081
+          ROUTER_STATUS_LISTEN_ADDRESS=0.0.0.0:18081
           ROUTER_HTTP_LISTEN_ADDRESS=0.0.0.0:8080
           ROUTER_HTTPS_LISTEN_ADDRESS=0.0.0.0:443
           ROUTER_TLS_CERTIFICATE=/etc/isucon/haproxy/tls/server.pem
@@ -385,7 +476,7 @@ resource "google_compute_instance" "router" {
           rm server.key server.crt
         - systemctl daemon-reload
         - |
-          sudo sh -c 'mkdir -p /etc/isucon && printf "%s\n" "table inet isucon_data_proxy_block" "delete table inet isucon_data_proxy_block" "table inet isucon_data_proxy_block {" "  chain input {" "    type filter hook input priority filter; policy accept;" "    ip daddr 192.168.10.10 tcp dport { 8080, 443 } counter drop" "  }" "}" >/etc/isucon/data-proxy-block.nft && printf "%s\n" "[Unit]" "Description=Drop HTTP(S) to the Router data interface" "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/usr/sbin/nft -f /etc/isucon/data-proxy-block.nft" "[Install]" "WantedBy=multi-user.target" >/etc/systemd/system/isucon-data-proxy-block.service && systemctl daemon-reload && systemctl enable isucon-data-proxy-block.service && systemctl restart isucon-data-proxy-block.service && nft list table inet isucon_data_proxy_block'
+          sudo sh -c 'mkdir -p /etc/isucon && printf "%s\n" "table inet isucon_data_proxy_block" "delete table inet isucon_data_proxy_block" "table inet isucon_data_proxy_block {" "  chain input {" "    type filter hook input priority filter; policy accept;" "    ip saddr { 35.191.0.0/16, 130.211.0.0/22 } tcp dport 18081 accept" "    ip daddr { 192.168.10.10, 192.168.10.20 } tcp dport { 8080, 443, 18081 } counter drop" "  }" "}" >/etc/isucon/data-proxy-block.nft && printf "%s\n" "[Unit]" "Description=Drop HTTP(S) and status probes from servers to the Router data interface" "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/usr/sbin/nft -f /etc/isucon/data-proxy-block.nft" "[Install]" "WantedBy=multi-user.target" >/etc/systemd/system/isucon-data-proxy-block.service && systemctl daemon-reload && systemctl enable isucon-data-proxy-block.service && systemctl restart isucon-data-proxy-block.service && nft list table inet isucon_data_proxy_block'
         - systemctl enable --now --no-block isucon-router-bootstrap.service
         - systemctl enable --now --no-block isucon-register.service
         - systemctl enable --now --no-block envcheck.service

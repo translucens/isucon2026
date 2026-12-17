@@ -59,15 +59,20 @@ run "disables_selected_teams_instances_while_preserving_networks" {
     error_message = "Only enabled teams should allocate Router static external IPs."
   }
 
-  # All 6 teams preserve their subnets, /32 routes, and firewalls
+  # All 6 teams preserve their subnets and firewalls; enabled teams create ILB + PBR
   assert {
     condition     = length(google_compute_subnetwork.router_public) == 6 && length(google_compute_subnetwork.router_data) == 6 && length(google_compute_subnetwork.server) == 24
     error_message = "All 6 teams must preserve all 36 subnets."
   }
 
   assert {
-    condition     = length(google_compute_route.server_peer) == 72
-    error_message = "All 6 teams must preserve all 72 /32 hairpin routes."
+    condition     = length(google_compute_forwarding_rule.router_data_ilb) == 3 && length(google_network_connectivity_policy_based_route.server_hairpin) == 3
+    error_message = "Only enabled teams 4..6 should create next-hop ILBs and Policy-Based Routes."
+  }
+
+  assert {
+    condition     = google_network_connectivity_policy_based_route.server_hairpin["4"].priority == 104 && google_network_connectivity_policy_based_route.server_hairpin["5"].priority == 105 && google_network_connectivity_policy_based_route.server_hairpin["6"].priority == 106
+    error_message = "Each team's Policy-Based Route in data_vpc must have a unique priority."
   }
 
   # Disabled team 1 egress DENY blocks public subnet CIDR without requiring an allocated external IP
