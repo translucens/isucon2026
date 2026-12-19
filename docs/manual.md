@@ -127,7 +127,7 @@ ISUCON2026のDiscordサーバは競技中ならびにその前後の時間はす
 
 1. [Google Cloud コンソール](https://console.cloud.google.com/)で対象プロジェクトを選択し、Cloud Shell（またはTerraformを利用可能な手元の環境）を開きます。
 2. ダウンロードしたTerraformテンプレート（`.tf`ファイル）を作業ディレクトリに配置します。
-3. `terraform init` を実行し、続いて `terraform apply -var="project_id=<プロジェクトID>"` を実行して環境を作成します（リージョンは `asia-northeast1` を使用します）。
+3. `terraform init` を実行し、続いて `terraform apply -var="project_id=<プロジェクトID>"` を実行して環境を作成します（リージョンは `us-west1` を使用します）。
 4. 適用が完了するまで待機します。（数分かかります）
 
 ### 3. サーバへの SSH 接続
@@ -157,7 +157,7 @@ ISUCON2026のDiscordサーバは競技中ならびにその前後の時間はす
 
 - 競技終了後は主催者からアナウンスがあるまで競技環境のシャットダウンや停止などは行わず、asia1、europe1、america1とasia2の4台とも起動した状態を維持してください。
   - 競技時間中の再起動や一時的な停止に関しては問題ありません。ただし、競技終了時に全てのサーバが起動した状態でないと、[追試](#追試)が実施できず失格となりますので十分ご注意ください。
-- 競技に利用できる計算機資源は主催者が公開したTerraformテンプレートの内容に沿って起動されたCompute Engineインスタンス（`c4-highcpu-2` / Hyperdisk Balanced）のみです。
+- 競技に利用できる計算機資源は主催者が公開したTerraformテンプレートの内容に沿って起動されたCompute Engineインスタンス（`n1-custom-2-4096` / `pd-ssd` および `c4-highcpu-2`・`c4-highcpu-4` / Hyperdisk Balanced、`us-west1-a`）のみです。
   - 例えば、テンプレートで作成されたリソースを、その内容に沿わなくなる変更（例：マシンタイプやディスク構成の変更）を行った状態で、競技に利用すると失格となります。
   - 競技終了時点で[競技環境の確認](#競技環境の確認)に失敗する状態の場合、失格となります。
   - 競技終了時点で[ポータルのサーバリスト](https://portal.isucon.net/contestant/contestant_instances)に複数環境が混在している場合、失格となります。

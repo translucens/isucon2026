@@ -185,7 +185,7 @@ func regionFromZone(zone, fallback string) string {
 	if fallback != "" {
 		return fallback
 	}
-	return "asia-northeast1"
+	return "us-west1"
 }
 
 func testTokenExpiry(cfg *config.Config, now time.Time) int64 {

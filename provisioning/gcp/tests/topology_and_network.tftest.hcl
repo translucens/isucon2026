@@ -148,8 +148,8 @@ run "default_single_team_topology" {
 
   # Router VM specs & dual-NIC layout
   assert {
-    condition     = google_compute_instance.router["1"].machine_type == "c4-highcpu-2"
-    error_message = "Default Router machine type must be c4-highcpu-2."
+    condition     = google_compute_instance.router["1"].machine_type == "c4-highcpu-4"
+    error_message = "Default Router machine type must be c4-highcpu-4."
   }
 
   assert {
@@ -172,25 +172,25 @@ run "default_single_team_topology" {
     error_message = "Router nic0 must be 192.168.11.10 and nic1 must be 192.168.10.10."
   }
 
-  # Server VM specs & Hyperdisk DB provisioning
+  # Server VM specs & pd-ssd DB/Asia sizing
   assert {
-    condition     = google_compute_instance.server["team1-db1"].machine_type == "c4-highcpu-2"
-    error_message = "Default db1 machine type must be c4-highcpu-2."
+    condition     = google_compute_instance.server["team1-db1"].machine_type == "n1-custom-2-4096" && google_compute_instance.server["team1-db1"].min_cpu_platform == "Intel Skylake"
+    error_message = "Default db1 machine type must be n1-custom-2-4096 on Intel Skylake."
   }
 
   assert {
-    condition     = google_compute_instance.server["team1-db1"].boot_disk[0].initialize_params[0].size == 60 && google_compute_instance.server["team1-db1"].boot_disk[0].initialize_params[0].type == "hyperdisk-balanced"
-    error_message = "db1 boot disk must be 60 GB hyperdisk-balanced."
+    condition     = google_compute_instance.server["team1-db1"].boot_disk[0].initialize_params[0].size == 200 && google_compute_instance.server["team1-db1"].boot_disk[0].initialize_params[0].type == "pd-ssd"
+    error_message = "db1 boot disk must be 200 GB pd-ssd."
   }
 
   assert {
-    condition     = google_compute_instance.server["team1-db1"].boot_disk[0].initialize_params[0].provisioned_iops == 6000 && google_compute_instance.server["team1-db1"].boot_disk[0].initialize_params[0].provisioned_throughput == 200
-    error_message = "db1 boot disk must provision 6000 IOPS and 200 MiB/s throughput."
+    condition     = google_compute_instance.server["team1-app1"].machine_type == "n1-custom-2-4096" && google_compute_instance.server["team1-app1"].min_cpu_platform == "Intel Skylake" && google_compute_instance.server["team1-app1"].boot_disk[0].initialize_params[0].size == 60 && google_compute_instance.server["team1-app1"].boot_disk[0].initialize_params[0].type == "pd-ssd"
+    error_message = "app1 must be n1-custom-2-4096 on Intel Skylake with 60 GB pd-ssd."
   }
 
   assert {
-    condition     = google_compute_instance.server["team1-app1"].boot_disk[0].initialize_params[0].size == 60
-    error_message = "app1 boot disk must be 60 GB."
+    condition     = google_compute_instance.server["team1-app2"].machine_type == "c4-highcpu-2" && google_compute_instance.server["team1-app2"].boot_disk[0].initialize_params[0].size == 60 && google_compute_instance.server["team1-app2"].boot_disk[0].initialize_params[0].type == "hyperdisk-balanced"
+    error_message = "app2 must be c4-highcpu-2 with 60 GB hyperdisk-balanced."
   }
 
   # Firewalls: client ingress, IAP SSH, anti-bypass egress DENY
@@ -231,7 +231,7 @@ run "default_single_team_topology" {
   }
 
   assert {
-    condition     = output.team_outputs[0].zone == "asia-northeast1-a" && output.team_outputs[0].router_public_address == "34.84.10.20" && length(output.team_outputs[0].service_instance_ids) == 4
+    condition     = output.team_outputs[0].zone == "us-west1-a" && output.team_outputs[0].router_public_address == "34.84.10.20" && length(output.team_outputs[0].service_instance_ids) == 4
     error_message = "team_outputs must include zone, Router public IP, and 4 service instance IDs."
   }
 }

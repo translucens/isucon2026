@@ -3,7 +3,7 @@ mock_provider "random" {}
 
 variables {
   project_id  = "isucon2026-bench-dev"
-  region      = "asia-northeast1"
+  region      = "us-west1"
   environment = "dev"
 }
 
@@ -87,7 +87,7 @@ run "shared_network_and_router_firewall" {
   variables {
     shared_network = {
       network           = "projects/isucon2026-bench-dev/global/networks/portal-vpc"
-      subnetwork        = "projects/isucon2026-bench-dev/regions/asia-northeast1/subnetworks/portal-subnet"
+      subnetwork        = "projects/isucon2026-bench-dev/regions/us-west1/subnetworks/portal-subnet"
       egress_public_ips = ["34.84.10.20", "34.84.10.21"]
     }
     router_public_network = "projects/isucon2026-bench-dev/global/networks/contest-public-vpc"
@@ -99,7 +99,7 @@ run "shared_network_and_router_firewall" {
   }
 
   assert {
-    condition     = google_cloud_run_v2_job.bench.template[0].template[0].vpc_access[0].network_interfaces[0].subnetwork == "projects/isucon2026-bench-dev/regions/asia-northeast1/subnetworks/portal-subnet"
+    condition     = google_cloud_run_v2_job.bench.template[0].template[0].vpc_access[0].network_interfaces[0].subnetwork == "projects/isucon2026-bench-dev/regions/us-west1/subnetworks/portal-subnet"
     error_message = "Cloud Run v2 Job must attach to the shared subnetwork."
   }
 

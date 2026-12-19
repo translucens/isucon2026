@@ -19,7 +19,7 @@ func validEnvironment() environment {
 			Name:           fmt.Sprintf("isucon2026-envcheck-%03d", n),
 			Type:           typ,
 			Image:          "https://www.googleapis.com/compute/v1/projects/isucon2026/global/images/isucon2026-envcheck",
-			Zone:           "asia-northeast1-a",
+			Zone:           "us-west1-a",
 			State:          "running",
 			VolumeSize:     10,
 			VolumeType:     "hyperdisk-balanced",
@@ -33,7 +33,7 @@ func validEnvironment() environment {
 func TestValidateEnvironment(t *testing.T) {
 	info := checkInfo{
 		Image: "projects/isucon2026/global/images/isucon2026-envcheck",
-		Zone:  "asia-northeast1-a",
+		Zone:  "us-west1-a",
 	}
 	for _, tc := range []struct {
 		name   string
@@ -43,7 +43,7 @@ func TestValidateEnvironment(t *testing.T) {
 		{"wrong type", func(e *environment) { e.Instances[0].Type = "e2-micro" }},
 		{"duplicate name", func(e *environment) { e.Instances[1].Name = e.Instances[0].Name }},
 		{"wrong image", func(e *environment) { e.Instances[0].Image = "projects/isucon2026/global/images/other" }},
-		{"wrong zone", func(e *environment) { e.Instances[0].Zone = "asia-northeast1-b" }},
+		{"wrong zone", func(e *environment) { e.Instances[0].Zone = "us-west1-b" }},
 		{"stopped instance", func(e *environment) { e.Instances[0].State = normalizeState("TERMINATED") }},
 		{"extra stopped instance", func(e *environment) {
 			extra := e.Instances[0]
@@ -77,7 +77,7 @@ func TestValidateEnvironment(t *testing.T) {
 func TestValidateEnvironmentImageFamily(t *testing.T) {
 	info := checkInfo{
 		Image: "projects/isucon2026/global/images/family/isucon2026-envcheck",
-		Zone:  "asia-northeast1-a",
+		Zone:  "us-west1-a",
 	}
 	e := validEnvironment()
 	for i := range e.Instances {
@@ -103,9 +103,9 @@ func TestPortalJSONRoundTrip(t *testing.T) {
 			}
 			json.NewEncoder(w).Encode(checkInfo{
 				Image: "projects/isucon2026/global/images/isucon2026-envcheck",
-				Zone:  "asia-northeast1-a",
+				Zone:  "us-west1-a",
 				AMI:   "projects/isucon2026/global/images/isucon2026-envcheck",
-				AZ:    "asia-northeast1-a",
+				AZ:    "us-west1-a",
 			})
 		case "/api/env_checks":
 			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {

@@ -63,7 +63,7 @@ run "per_team_images_machine_types_tls_protection_and_power" {
       }
     }
     team_router_machine_types = {
-      "7" = "c4-highcpu-4"
+      "7" = "c4-highcpu-8"
     }
     team_server_machine_types = {
       "7" = {
@@ -101,12 +101,12 @@ run "per_team_images_machine_types_tls_protection_and_power" {
 
   # Per-team machine type overrides
   assert {
-    condition     = google_compute_instance.router["7"].machine_type == "c4-highcpu-4" && google_compute_instance.router["6"].machine_type == "c4-highcpu-2"
-    error_message = "team7 Router must use c4-highcpu-4 while team6 Router stays c4-highcpu-2."
+    condition     = google_compute_instance.router["7"].machine_type == "c4-highcpu-8" && google_compute_instance.router["6"].machine_type == "c4-highcpu-4"
+    error_message = "team7 Router must use c4-highcpu-8 while team6 Router stays c4-highcpu-4."
   }
 
   assert {
-    condition     = google_compute_instance.server["team7-app2"].machine_type == "c4-highcpu-4" && google_compute_instance.server["team7-app1"].machine_type == "c4-highcpu-2" && google_compute_instance.server["team6-app2"].machine_type == "c4-highcpu-2"
+    condition     = google_compute_instance.server["team7-app2"].machine_type == "c4-highcpu-4" && google_compute_instance.server["team7-app1"].machine_type == "n1-custom-2-4096" && google_compute_instance.server["team6-app2"].machine_type == "c4-highcpu-2"
     error_message = "Only team7-app2 should override machine_type to c4-highcpu-4."
   }
 

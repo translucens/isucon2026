@@ -11,7 +11,7 @@ variable "project_id" {
 variable "region" {
   description = "GCP region for Supervisor workers and Artifact Registry."
   type        = string
-  default     = "asia-northeast1"
+  default     = "us-west1"
 
   validation {
     condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.region))
@@ -22,7 +22,7 @@ variable "region" {
 variable "zones" {
   description = "Zones within var.region for Supervisor worker placement."
   type        = list(string)
-  default     = ["asia-northeast1-a"]
+  default     = ["us-west1-a"]
 
   validation {
     condition     = length(var.zones) > 0 && length(distinct(var.zones)) == length(var.zones) && alltrue([for z in var.zones : startswith(z, "${var.region}-")])

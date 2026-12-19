@@ -29,7 +29,7 @@ func TestSSHKeyBootstrap(t *testing.T) {
 				if kind == "contest" {
 					render = ContestTemplate
 				}
-				document, err := render(cfg, 1, "asia-northeast1-a", time.Now())
+				document, err := render(cfg, 1, "us-west1-a", time.Now())
 				if err != nil {
 					t.Fatal(err)
 				}

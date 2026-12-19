@@ -2,10 +2,10 @@ mock_provider "google" {}
 
 variables {
   project_id      = "isucon2026-production"
-  region          = "asia-northeast1"
-  zones           = ["asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"]
+  region          = "us-west1"
+  zones           = ["us-west1-a", "us-west1-b", "us-west1-c"]
   portal_endpoint = "https://portal.isucon.net"
-  image           = "asia-northeast1-docker.pkg.dev/isucon2026-production/isucon2026-production-supervisor@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  image           = "us-west1-docker.pkg.dev/isucon2026-production/isucon2026-production-supervisor@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   token_secret_id = "ISUXPORTAL_BENCH_TOKEN"
   desired_count   = 3
 }
@@ -72,7 +72,7 @@ run "rejects_fewer_than_three_zones" {
   command = plan
 
   variables {
-    zones = ["asia-northeast1-a", "asia-northeast1-b"]
+    zones = ["us-west1-a", "us-west1-b"]
   }
 
   expect_failures = [

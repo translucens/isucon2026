@@ -14,7 +14,7 @@ func goodSnapshot() Snapshot {
 			Number:         i,
 			VPC:            "projects/p/global/networks/data-vpc",
 			DataVPC:        "projects/p/global/networks/data-vpc",
-			AZ:             "asia-northeast1-a",
+			AZ:             "us-west1-a",
 			State:          "running",
 			Type:           "c4-highcpu-2",
 			AMI:            "projects/p/global/images/service",
@@ -159,7 +159,7 @@ func TestNormalizeGCEStateAndStoppedOrCrossZoneTopology(t *testing.T) {
 	}
 
 	crossZone := goodSnapshot()
-	crossZone.Instances[2].AZ = "asia-northeast1-b"
+	crossZone.Instances[2].AZ = "us-west1-b"
 	if failures := Topology(crossZone); len(failures) == 0 {
 		t.Fatal("cross-zone instance passed Topology")
 	}

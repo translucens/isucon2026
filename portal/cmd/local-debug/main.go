@@ -124,7 +124,7 @@ func register(ctx context.Context, conn *sql.DB, address string) (*fixture, erro
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(2026092401)`); err != nil {
 		return nil, err
 	}
-	f := &fixture{AvailabilityZone: "asia-northeast1-a", TargetIPv4: address}
+	f := &fixture{AvailabilityZone: "us-west1-a", TargetIPv4: address}
 	err = tx.QueryRowContext(ctx, `SELECT id,team_id FROM contestants WHERE github_id=$1`, fixtureIdentity).Scan(&f.ContestantID, &f.TeamID)
 	if err == sql.ErrNoRows {
 		err = tx.QueryRowContext(ctx, `INSERT INTO teams(name,email_address,invite_token,student,final_participation,availability_zone,created_at,updated_at) VALUES('Local debug team','local-debug@example.invalid',$1,false,true,$2,now(),now()) RETURNING id`, model.NewInviteToken(), f.AvailabilityZone).Scan(&f.TeamID)

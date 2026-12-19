@@ -8,15 +8,15 @@ mock_provider "google" {
 
   mock_resource "google_compute_subnetwork" {
     defaults = {
-      id        = "projects/isucon-portal-test/regions/asia-northeast1/subnetworks/portal-test-subnet"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/subnetworks/portal-test-subnet"
+      id        = "projects/isucon-portal-test/regions/us-west1/subnetworks/portal-test-subnet"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/us-west1/subnetworks/portal-test-subnet"
     }
   }
 
   mock_resource "google_sql_database_instance" {
     defaults = {
       private_ip_address = "10.26.16.5"
-      connection_name    = "isucon-portal-test:asia-northeast1:portal-test-pg"
+      connection_name    = "isucon-portal-test:us-west1:portal-test-pg"
     }
   }
 
@@ -29,22 +29,22 @@ mock_provider "google" {
 
   mock_resource "google_compute_address" {
     defaults = {
-      id        = "projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
+      id        = "projects/isucon-portal-test/regions/us-west1/addresses/portal-test-ip"
       address   = "34.84.10.20"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/us-west1/addresses/portal-test-ip"
     }
   }
 
   mock_resource "google_compute_region_security_policy" {
     defaults = {
-      id        = "projects/isucon-portal-test/regions/asia-northeast1/securityPolicies/portal-test-armor"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/securityPolicies/portal-test-armor"
+      id        = "projects/isucon-portal-test/regions/us-west1/securityPolicies/portal-test-armor"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/us-west1/securityPolicies/portal-test-armor"
     }
   }
 
   mock_resource "google_certificate_manager_dns_authorization" {
     defaults = {
-      id = "projects/isucon-portal-test/locations/asia-northeast1/dnsAuthorizations/portal-test-dns-auth"
+      id = "projects/isucon-portal-test/locations/us-west1/dnsAuthorizations/portal-test-dns-auth"
       dns_resource_record = [
         {
           name = "_acme-challenge.portal.example.com."
@@ -57,7 +57,7 @@ mock_provider "google" {
 
   mock_resource "google_certificate_manager_certificate" {
     defaults = {
-      id = "projects/isucon-portal-test/locations/asia-northeast1/certificates/portal-test-cert"
+      id = "projects/isucon-portal-test/locations/us-west1/certificates/portal-test-cert"
     }
   }
 
@@ -78,8 +78,8 @@ mock_provider "google" {
 mock_provider "google-beta" {
   mock_resource "google_compute_region_backend_service" {
     defaults = {
-      id        = "projects/isucon-portal-test/regions/asia-northeast1/backendServices/portal-test-backend"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/backendServices/portal-test-backend"
+      id        = "projects/isucon-portal-test/regions/us-west1/backendServices/portal-test-backend"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/us-west1/backendServices/portal-test-backend"
     }
   }
 }
@@ -89,7 +89,7 @@ mock_provider "random" {}
 variables {
   project_id          = "isucon-portal-test"
   name                = "portal-test"
-  region              = "asia-northeast1"
+  region              = "us-west1"
   domain_name         = "portal.example.com"
   dns_management      = "cloud_dns"
   cloud_dns_zone_name = "portal-zone"
@@ -130,7 +130,7 @@ run "default_infrastructure_and_security_invariants" {
   }
 
   assert {
-    condition     = google_compute_subnetwork.proxy_only.purpose == "REGIONAL_MANAGED_PROXY" && google_compute_subnetwork.proxy_only.role == "ACTIVE" && google_compute_subnetwork.proxy_only.ip_cidr_range == "10.26.32.0/23" && google_compute_subnetwork.proxy_only.region == "asia-northeast1"
+    condition     = google_compute_subnetwork.proxy_only.purpose == "REGIONAL_MANAGED_PROXY" && google_compute_subnetwork.proxy_only.role == "ACTIVE" && google_compute_subnetwork.proxy_only.ip_cidr_range == "10.26.32.0/23" && google_compute_subnetwork.proxy_only.region == "us-west1"
     error_message = "Regional proxy-only subnet must use REGIONAL_MANAGED_PROXY, ACTIVE role, and non-overlapping 10.26.32.0/23 CIDR."
   }
 
@@ -330,32 +330,32 @@ run "default_infrastructure_and_security_invariants" {
 
   # Regional External Application LB, Regional Cloud Armor, Regional Certificate Manager, Cloud DNS
   assert {
-    condition     = google_compute_address.portal.region == "asia-northeast1" && google_compute_address.portal.address_type == "EXTERNAL"
+    condition     = google_compute_address.portal.region == "us-west1" && google_compute_address.portal.address_type == "EXTERNAL"
     error_message = "Portal LB IP must be a regional external IPv4 address."
   }
 
   assert {
-    condition     = length(google_compute_region_security_policy.portal) == 1 && google_compute_region_security_policy.portal[0].type == "CLOUD_ARMOR" && google_compute_region_security_policy.portal[0].region == "asia-northeast1"
+    condition     = length(google_compute_region_security_policy.portal) == 1 && google_compute_region_security_policy.portal[0].type == "CLOUD_ARMOR" && google_compute_region_security_policy.portal[0].region == "us-west1"
     error_message = "Regional Cloud Armor policy must be created by default."
   }
 
   assert {
-    condition     = google_compute_region_backend_service.portal.region == "asia-northeast1" && google_compute_region_backend_service.portal.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_region_backend_service.portal.security_policy == google_compute_region_security_policy.portal[0].id
+    condition     = google_compute_region_backend_service.portal.region == "us-west1" && google_compute_region_backend_service.portal.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_region_backend_service.portal.security_policy == google_compute_region_security_policy.portal[0].id
     error_message = "Regional backend service must use EXTERNAL_MANAGED and attach the regional Cloud Armor policy."
   }
 
   assert {
-    condition     = length(google_certificate_manager_dns_authorization.portal) == 1 && google_certificate_manager_dns_authorization.portal[0].location == "asia-northeast1" && length(google_certificate_manager_certificate.portal) == 1 && google_certificate_manager_certificate.portal[0].location == "asia-northeast1"
+    condition     = length(google_certificate_manager_dns_authorization.portal) == 1 && google_certificate_manager_dns_authorization.portal[0].location == "us-west1" && length(google_certificate_manager_certificate.portal) == 1 && google_certificate_manager_certificate.portal[0].location == "us-west1"
     error_message = "Regional Certificate Manager DNS authorization and managed certificate must be created when existing_certificate_id is empty."
   }
 
   assert {
-    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates == null && google_compute_region_target_https_proxy.portal.certificate_manager_certificates[0] == "//certificatemanager.googleapis.com/projects/isucon-portal-test/locations/asia-northeast1/certificates/portal-test-cert"
+    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates == null && google_compute_region_target_https_proxy.portal.certificate_manager_certificates[0] == "//certificatemanager.googleapis.com/projects/isucon-portal-test/locations/us-west1/certificates/portal-test-cert"
     error_message = "Regional HTTPS proxy must attach the regional Certificate Manager certificate."
   }
 
   assert {
-    condition     = google_compute_forwarding_rule.https.region == "asia-northeast1" && google_compute_forwarding_rule.https.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_forwarding_rule.https.port_range == "443" && google_compute_forwarding_rule.https.network == google_compute_network.portal.id && google_compute_forwarding_rule.http.region == "asia-northeast1" && google_compute_forwarding_rule.http.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_forwarding_rule.http.port_range == "80" && google_compute_forwarding_rule.http.network == google_compute_network.portal.id
+    condition     = google_compute_forwarding_rule.https.region == "us-west1" && google_compute_forwarding_rule.https.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_forwarding_rule.https.port_range == "443" && google_compute_forwarding_rule.https.network == google_compute_network.portal.id && google_compute_forwarding_rule.http.region == "us-west1" && google_compute_forwarding_rule.http.load_balancing_scheme == "EXTERNAL_MANAGED" && google_compute_forwarding_rule.http.port_range == "80" && google_compute_forwarding_rule.http.network == google_compute_network.portal.id
     error_message = "HTTPS and HTTP forwarding rules must be regional EXTERNAL_MANAGED rules on the portal VPC."
   }
 
@@ -382,7 +382,7 @@ run "default_infrastructure_and_security_invariants" {
 
   # infra.json contains required GCP env vars and never leaks secret values
   assert {
-    condition     = strcontains(google_storage_bucket_object.infra_json.content, "\"GCP_PROJECT\":\"isucon-portal-test\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"GCP_REGION\":\"asia-northeast1\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"ISUXPORTAL_AVATAR_BUCKET\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"ISUXPORTAL_AVAILABILITY_ZONES\":\"asia-northeast1-a,asia-northeast1-b,asia-northeast1-c\"")
+    condition     = strcontains(google_storage_bucket_object.infra_json.content, "\"GCP_PROJECT\":\"isucon-portal-test\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"GCP_REGION\":\"us-west1\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"ISUXPORTAL_AVATAR_BUCKET\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT\"") && strcontains(google_storage_bucket_object.infra_json.content, "\"ISUXPORTAL_AVAILABILITY_ZONES\":\"us-west1-a,us-west1-b,us-west1-c\"")
     error_message = "infra.json must include all expected GCP environment variables."
   }
 }

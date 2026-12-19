@@ -8,15 +8,15 @@ mock_provider "google" {
 
   mock_resource "google_compute_subnetwork" {
     defaults = {
-      id        = "projects/isucon-portal-test/regions/asia-northeast1/subnetworks/portal-test-subnet"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/subnetworks/portal-test-subnet"
+      id        = "projects/isucon-portal-test/regions/us-west1/subnetworks/portal-test-subnet"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/us-west1/subnetworks/portal-test-subnet"
     }
   }
 
   mock_resource "google_sql_database_instance" {
     defaults = {
       private_ip_address = "10.26.16.5"
-      connection_name    = "isucon-portal-test:asia-northeast1:portal-test-pg"
+      connection_name    = "isucon-portal-test:us-west1:portal-test-pg"
     }
   }
 
@@ -34,15 +34,15 @@ mock_provider "google" {
 
   mock_resource "google_compute_address" {
     defaults = {
-      id        = "projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
+      id        = "projects/isucon-portal-test/regions/us-west1/addresses/portal-test-ip"
       address   = "34.84.10.20"
-      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/asia-northeast1/addresses/portal-test-ip"
+      self_link = "https://www.googleapis.com/compute/v1/projects/isucon-portal-test/regions/us-west1/addresses/portal-test-ip"
     }
   }
 
   mock_resource "google_certificate_manager_dns_authorization" {
     defaults = {
-      id = "projects/isucon-portal-test/locations/asia-northeast1/dnsAuthorizations/portal-test-dns-auth"
+      id = "projects/isucon-portal-test/locations/us-west1/dnsAuthorizations/portal-test-dns-auth"
       dns_resource_record = [
         {
           name = "_acme-challenge.portal.example.com."
@@ -55,7 +55,7 @@ mock_provider "google" {
 
   mock_resource "google_certificate_manager_certificate" {
     defaults = {
-      id = "projects/isucon-portal-test/locations/asia-northeast1/certificates/portal-test-cert"
+      id = "projects/isucon-portal-test/locations/us-west1/certificates/portal-test-cert"
     }
   }
 
@@ -73,7 +73,7 @@ mock_provider "random" {}
 variables {
   project_id         = "isucon-portal-test"
   name               = "portal-test"
-  region             = "asia-northeast1"
+  region             = "us-west1"
   domain_name        = "portal.example.com"
   github_repository  = "isucon/isucon2026"
   github_environment = "portal-production"
@@ -94,7 +94,7 @@ run "external_dns_existing_cert_and_standby" {
 
   variables {
     dns_management          = "external"
-    existing_certificate_id = "projects/isucon-portal-test/regions/asia-northeast1/sslCertificates/existing-cert"
+    existing_certificate_id = "projects/isucon-portal-test/regions/us-west1/sslCertificates/existing-cert"
     standby                 = true
     enable_bot              = true
     enable_bot_in_standby   = false
@@ -115,7 +115,7 @@ run "external_dns_existing_cert_and_standby" {
   }
 
   assert {
-    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates[0] == "projects/isucon-portal-test/regions/asia-northeast1/sslCertificates/existing-cert" && google_compute_region_target_https_proxy.portal.certificate_manager_certificates == null
+    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates[0] == "projects/isucon-portal-test/regions/us-west1/sslCertificates/existing-cert" && google_compute_region_target_https_proxy.portal.certificate_manager_certificates == null
     error_message = "Regional HTTPS proxy must attach regional Compute SSL existing_certificate_id via ssl_certificates."
   }
 
@@ -150,7 +150,7 @@ run "external_dns_existing_cert_manager_cert" {
 
   variables {
     dns_management          = "external"
-    existing_certificate_id = "projects/isucon-portal-test/locations/asia-northeast1/certificates/existing-cm-cert"
+    existing_certificate_id = "projects/isucon-portal-test/locations/us-west1/certificates/existing-cm-cert"
   }
 
   assert {
@@ -159,7 +159,7 @@ run "external_dns_existing_cert_manager_cert" {
   }
 
   assert {
-    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates == null && google_compute_region_target_https_proxy.portal.certificate_manager_certificates[0] == "//certificatemanager.googleapis.com/projects/isucon-portal-test/locations/asia-northeast1/certificates/existing-cm-cert"
+    condition     = google_compute_region_target_https_proxy.portal.ssl_certificates == null && google_compute_region_target_https_proxy.portal.certificate_manager_certificates[0] == "//certificatemanager.googleapis.com/projects/isucon-portal-test/locations/us-west1/certificates/existing-cm-cert"
     error_message = "Regional HTTPS proxy must attach regional Certificate Manager existing_certificate_id via certificate_manager_certificates."
   }
 }

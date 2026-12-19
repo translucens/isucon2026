@@ -2,13 +2,13 @@ mock_provider "google" {}
 
 variables {
   project_id      = "isucon2026-supervisor-dev"
-  region          = "asia-northeast1"
-  zones           = ["asia-northeast1-a"]
+  region          = "us-west1"
+  zones           = ["us-west1-a"]
   environment     = "portal-dev"
-  image           = "asia-northeast1-docker.pkg.dev/isucon2026-supervisor-dev/isucon2026-supervisor-portal-dev@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  image           = "us-west1-docker.pkg.dev/isucon2026-supervisor-dev/isucon2026-supervisor-portal-dev@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   portal_endpoint = "https://portal-dev.isucon.net"
   token_secret_id = "ISUXPORTAL_BENCH_TOKEN"
-  instance_name   = "asia-northeast1-a"
+  instance_name   = "us-west1-a"
 }
 
 run "dedicated_nat_and_target_overrides" {
@@ -88,7 +88,7 @@ run "shared_network_and_per_team_overrides" {
   variables {
     team_ids = ["1", "2"]
     team_images = {
-      "1" = "asia-northeast1-docker.pkg.dev/isucon2026-supervisor-dev/team1@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      "1" = "us-west1-docker.pkg.dev/isucon2026-supervisor-dev/team1@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }
     team_endpoints = {
       "2" = "https://alt-portal.example.com"
@@ -96,7 +96,7 @@ run "shared_network_and_per_team_overrides" {
     router_public_network = "projects/isucon2026-supervisor-dev/global/networks/contest-public-vpc"
     shared_network = {
       network           = "projects/isucon2026-supervisor-dev/global/networks/portal-vpc"
-      subnetwork        = "projects/isucon2026-supervisor-dev/regions/asia-northeast1/subnetworks/portal-subnet"
+      subnetwork        = "projects/isucon2026-supervisor-dev/regions/us-west1/subnetworks/portal-subnet"
       egress_public_ips = ["34.84.99.10"]
     }
   }
@@ -131,7 +131,7 @@ run "shared_pool_require_router_registration" {
   command = plan
 
   variables {
-    zones                       = ["asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"]
+    zones                       = ["us-west1-a", "us-west1-b", "us-west1-c"]
     desired_count               = 3
     instance_name               = ""
     assign_public_ip            = true
@@ -162,7 +162,7 @@ run "rejects_unpinned_image" {
   command = plan
 
   variables {
-    image = "asia-northeast1-docker.pkg.dev/proj/repo:latest"
+    image = "us-west1-docker.pkg.dev/proj/repo:latest"
   }
 
   expect_failures = [

@@ -1,7 +1,7 @@
 # Production Supervisor (GCP / Terraform)
 
 This stack provisions an independent production benchmark worker pool on GCP.
-It reuses [`../modules/supervisor-pool`](../modules/supervisor-pool) and deploys a **GCE Regional Managed Instance Group** across three zones (`asia-northeast1-a`, `asia-northeast1-b`, `asia-northeast1-c`).
+It reuses [`../modules/supervisor-pool`](../modules/supervisor-pool) and deploys a **GCE Regional Managed Instance Group** across three zones (`us-west1-a`, `us-west1-b`, `us-west1-c`).
 
 ## Architecture
 

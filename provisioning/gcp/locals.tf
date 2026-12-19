@@ -6,7 +6,7 @@ locals {
   iap_cidr           = "35.235.240.0/20"
   health_check_cidrs = ["35.191.0.0/16", "130.211.0.0/22"]
   image_project      = var.image_project_id != "" ? var.image_project_id : var.project_id
-  is_hyperdisk       = startswith(var.disk_type, "hyperdisk-")
+  router_disk_type   = var.disk_type != "" ? var.disk_type : var.router_disk_type
 
   common_labels = {
     project    = "isucon2026"
@@ -78,6 +78,11 @@ locals {
             try(var.team_server_machine_types[tostring(n)][s.id], null),
             s.is_database ? var.database_machine_type : (s.region == "asia" ? var.asia_machine_type : var.service_machine_type),
           )
+          min_cpu_platform = s.is_database ? var.database_min_cpu_platform : (s.region == "asia" ? var.asia_min_cpu_platform : var.service_min_cpu_platform)
+          disk_type = var.disk_type != "" ? var.disk_type : (
+            s.is_database ? var.database_disk_type : (s.region == "asia" ? var.asia_disk_type : var.service_disk_type)
+          )
+          disk_size_gb = s.is_database ? var.database_disk_size_gb : var.service_disk_size_gb
         }
       }
     }
@@ -100,6 +105,10 @@ locals {
         subnet_cidr        = t.servers[s.id].subnet_cidr
         service_ip         = t.servers[s.id].service_ip
         machine_type       = t.servers[s.id].machine_type
+        min_cpu_platform   = t.servers[s.id].min_cpu_platform
+        disk_type          = t.servers[s.id].disk_type
+        disk_size_gb       = t.servers[s.id].disk_size_gb
+        is_hyperdisk       = startswith(t.servers[s.id].disk_type, "hyperdisk-")
         database_ip        = t.database_ip
         router_data_ip     = t.router_data_ip
         service_image      = t.service_image

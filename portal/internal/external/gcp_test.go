@@ -91,7 +91,7 @@ func TestExtractGCEInstance(t *testing.T) {
 }
 
 func TestGCPTestModePresignAvatarUpload(t *testing.T) {
-	g, err := NewGCP(context.Background(), "proj", "asia-northeast1", "", true)
+	g, err := NewGCP(context.Background(), "proj", "us-west1", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

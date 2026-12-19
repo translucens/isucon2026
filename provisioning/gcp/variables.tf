@@ -11,13 +11,13 @@ variable "project_id" {
 variable "region" {
   description = "GCP region for VPC subnets and regional addresses."
   type        = string
-  default     = "asia-northeast1"
+  default     = "us-west1"
 }
 
 variable "zone" {
   description = "GCP zone for contest VM instances."
   type        = string
-  default     = "asia-northeast1-a"
+  default     = "us-west1-a"
 }
 
 variable "image_project_id" {
@@ -167,19 +167,43 @@ variable "service_machine_type" {
 variable "asia_machine_type" {
   description = "Default GCE machine type for the Asia app server (app1)."
   type        = string
-  default     = "c4-highcpu-2"
+  default     = "n1-custom-2-4096"
 }
 
 variable "database_machine_type" {
   description = "Default GCE machine type for the database server (db1)."
   type        = string
-  default     = "c4-highcpu-2"
+  default     = "n1-custom-2-4096"
 }
 
 variable "router_machine_type" {
   description = "Default GCE machine type for the Router VM."
   type        = string
-  default     = "c4-highcpu-2"
+  default     = "c4-highcpu-4"
+}
+
+variable "service_min_cpu_platform" {
+  description = "Minimum CPU platform for overseas app servers (app2, app3). Empty leaves GCE default."
+  type        = string
+  default     = ""
+}
+
+variable "asia_min_cpu_platform" {
+  description = "Minimum CPU platform for the Asia app server (app1). Intel Skylake pins N1 to Skylake (no SHA-NI)."
+  type        = string
+  default     = "Intel Skylake"
+}
+
+variable "database_min_cpu_platform" {
+  description = "Minimum CPU platform for the database server (db1). Intel Skylake pins N1 to Skylake (no SHA-NI)."
+  type        = string
+  default     = "Intel Skylake"
+}
+
+variable "router_min_cpu_platform" {
+  description = "Minimum CPU platform for the Router VM. Empty leaves GCE default."
+  type        = string
+  default     = ""
 }
 
 variable "team_router_machine_types" {
@@ -204,15 +228,45 @@ variable "team_server_machine_types" {
 }
 
 variable "disk_type" {
-  description = "Boot disk type for contest servers and Router."
+  description = "Optional global boot disk type override for all contest VMs. Leave empty to use per-role disk type defaults."
+  type        = string
+  default     = ""
+}
+
+variable "service_disk_type" {
+  description = "Boot disk type for overseas app servers (app2, app3)."
+  type        = string
+  default     = "hyperdisk-balanced"
+}
+
+variable "asia_disk_type" {
+  description = "Boot disk type for the Asia app server (app1). pd-ssd is required for self-serve N1 VMs."
+  type        = string
+  default     = "pd-ssd"
+}
+
+variable "database_disk_type" {
+  description = "Boot disk type for the database server (db1). pd-ssd is required for self-serve N1 VMs."
+  type        = string
+  default     = "pd-ssd"
+}
+
+variable "router_disk_type" {
+  description = "Boot disk type for the Router VM."
   type        = string
   default     = "hyperdisk-balanced"
 }
 
 variable "service_disk_size_gb" {
-  description = "Boot disk size in GB for problem servers (app1..3, db1)."
+  description = "Boot disk size in GB for app servers (app1..3)."
   type        = number
   default     = 60
+}
+
+variable "database_disk_size_gb" {
+  description = "Boot disk size in GB for the database server (db1). 200 GB on pd-ssd yields 6,000 IOPS."
+  type        = number
+  default     = 200
 }
 
 variable "router_disk_size_gb" {

@@ -5,7 +5,7 @@ GO_TEST_ENV := PORTAL_TEST_MODE=1 PORTAL_AUTO_MIGRATE=1 PORTAL_LISTEN=:8081 \
 	ISUXPORTAL_DATABASE_URL='postgres://isuxportal:isuxportal@127.0.0.1:15432/isuxportal?sslmode=disable' \
 	REDIS_URL=redis://127.0.0.1:16379/0 \
 	DEFAULT_URL_HOST=127.0.0.1:8081 \
-	GCP_PROJECT=isucon2026-test GCP_REGION=asia-northeast1 \
+	GCP_PROJECT=isucon2026-test GCP_REGION=us-west1 \
 	ISUXPORTAL_AVATAR_BUCKET=isuxportal-avatars-test \
 	ISUXPORTAL_TEST_IMAGE=projects/isucon2026-test/global/images/isucon2026-envcheck \
 	ISUXPORTAL_ADMIN_LOGIN=admin ISUXPORTAL_ADMIN_PASSWORD=adminpass \

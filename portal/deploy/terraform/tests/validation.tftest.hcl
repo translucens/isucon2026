@@ -5,7 +5,7 @@ mock_provider "random" {}
 variables {
   project_id          = "isucon-portal-test"
   name                = "portal-test"
-  region              = "asia-northeast1"
+  region              = "us-west1"
   domain_name         = "portal.example.com"
   dns_management      = "cloud_dns"
   cloud_dns_zone_name = "portal-zone"
@@ -84,7 +84,7 @@ run "reject_duplicate_availability_zones" {
   command = plan
 
   variables {
-    availability_zones = ["asia-northeast1-a", "asia-northeast1-a"]
+    availability_zones = ["us-west1-a", "us-west1-a"]
   }
 
   expect_failures = [var.availability_zones]

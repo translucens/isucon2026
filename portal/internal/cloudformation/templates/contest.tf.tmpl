@@ -269,10 +269,18 @@ resource "google_compute_address" "{{.ID}}" {
 }
 
 resource "google_compute_instance" "{{.ID}}" {
+{{- if .MinCPUPlatform}}
+  name             = "isucon2026-contest-{{.Number}}"
+  machine_type     = "{{.MachineType}}"
+  min_cpu_platform = "{{.MinCPUPlatform}}"
+  zone             = "{{$.Zone}}"
+  tags             = ["isucon-server", "isucon-{{.ID}}"]
+{{- else}}
   name         = "isucon2026-contest-{{.Number}}"
   machine_type = "{{.MachineType}}"
   zone         = "{{$.Zone}}"
   tags         = ["isucon-server", "isucon-{{.ID}}"]
+{{- end}}
 
   labels = {
     project             = "isucon2026"
@@ -283,17 +291,9 @@ resource "google_compute_instance" "{{.ID}}" {
 
   boot_disk {
     initialize_params {
-{{- if not .Region}}
-      image                  = {{$.ServiceImageHCL}}
-      size                   = 60
-      type                   = "hyperdisk-balanced"
-      provisioned_iops       = 6000
-      provisioned_throughput = 200
-{{- else}}
       image = {{$.ServiceImageHCL}}
-      size  = 60
-      type  = "hyperdisk-balanced"
-{{- end}}
+      size  = {{.DiskSizeGB}}
+      type  = "{{.DiskType}}"
     }
   }
 
@@ -316,7 +316,7 @@ resource "google_compute_instance" "{{.ID}}" {
 {{template "admin_ssh" $}}      write_files:
       - path: /etc/isucon/envcheck.json
         permissions: '0600'
-        content: '{"service_image":"{{$.ServiceImageJSON}}","router_image":"{{$.RouterImageJSON}}","types":["c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2"]}'
+        content: '{"service_image":"{{$.ServiceImageJSON}}","router_image":"{{$.RouterImageJSON}}","types":["n1-custom-2-4096","c4-highcpu-2","c4-highcpu-2","n1-custom-2-4096","c4-highcpu-4"]}'
       - path: /opt/isucon-env-checker/portal_credentials.json
         permissions: '0600'
         encoding: b64
@@ -349,7 +349,7 @@ output "{{.ID}}_public_ip" {
 {{end}}
 resource "google_compute_instance" "router" {
   name           = "isucon2026-contest-router"
-  machine_type   = "c4-highcpu-2"
+  machine_type   = "c4-highcpu-4"
   zone           = "{{.Zone}}"
   can_ip_forward = true
   tags           = ["isucon-router"]
@@ -405,7 +405,7 @@ resource "google_compute_instance" "router" {
       write_files:
       - path: /etc/isucon/envcheck.json
         permissions: '0600'
-        content: '{"service_image":"{{$.ServiceImageJSON}}","router_image":"{{$.RouterImageJSON}}","types":["c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2","c4-highcpu-2"]}'
+        content: '{"service_image":"{{$.ServiceImageJSON}}","router_image":"{{$.RouterImageJSON}}","types":["n1-custom-2-4096","c4-highcpu-2","c4-highcpu-2","n1-custom-2-4096","c4-highcpu-4"]}'
       - path: /etc/isucon/registration.json
         permissions: '0600'
         encoding: b64

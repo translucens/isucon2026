@@ -17,14 +17,14 @@ def default_infra(
     return {
         "projectId": "isucon-portal-test",
         "name": "portal-test",
-        "region": "asia-northeast1",
+        "region": "us-west1",
         "availabilityZones": [
-            "asia-northeast1-a",
-            "asia-northeast1-b",
-            "asia-northeast1-c",
+            "us-west1-a",
+            "us-west1-b",
+            "us-west1-c",
         ][:zone_count],
         "zoneCount": zone_count,
-        "repository": "asia-northeast1-docker.pkg.dev/isucon-portal-test/portal-test/portal-test",
+        "repository": "us-west1-docker.pkg.dev/isucon-portal-test/portal-test/portal-test",
         "configBucket": "isucon-portal-test-portal-test-config",
         "portalService": "portal-test-portal",
         "migrateJob": "portal-test-migrate",
@@ -140,7 +140,7 @@ class DeployTest(unittest.TestCase):
     def test_normal_deploy_runs_migrate_then_portal_then_active_migs(self):
         digest = "sha256:" + "b" * 64
         expected_image = (
-            "asia-northeast1-docker.pkg.dev/isucon-portal-test/portal-test/portal-test@"
+            "us-west1-docker.pkg.dev/isucon-portal-test/portal-test/portal-test@"
             + digest
         )
         result, calls, uploaded = self.run_deploy(digest=digest)

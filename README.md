@@ -44,7 +44,7 @@ Packer と Ansible で GCE イメージを作成し、専用の GCP プロジェ
   ```sh
   gcloud services enable compute.googleapis.com iap.googleapis.com --project "$GCP_PROJECT"
   ```
-- **クォータ**: 構築する競技環境は 1 チームあたり 10 vCPU（`c4-highcpu-2` × 5 台）、イメージビルド時は一時的に `c4-highcpu-8`（8 vCPU）および `c4-highcpu-4`（4 vCPU）を使用します。`asia-northeast1` リージョンの Compute Engine `C4_CPUS` クォータを確認してください。
+- **クォータ**: 構築する競技環境は 1 チームあたり 10 vCPU（`c4-highcpu-2` × 5 台）、イメージビルド時は一時的に `c4-highcpu-8`（8 vCPU）および `c4-highcpu-4`（4 vCPU）を使用します。`us-west1` リージョンの Compute Engine `C4_CPUS` クォータを確認してください。
 
 ### GCE イメージのビルド
 
@@ -87,7 +87,7 @@ TLS 証明書を指定しない場合は自己署名証明書を生成します�
 - **ベンチマーカーからのアクセス**: Router の `TCP/443` と `TCP/8080` は `client_cidrs` からのみ受け付けます。手元の IP アドレスが変わったら `terraform.tfvars` を更新して再適用してください。
 - **SSH 接続**: SSH はインターネットに公開していません。Cloud IAP 経由で接続し、接続後は `sudo su - isucon` で `isucon` ユーザーに切り替えてください。
   ```sh
-  gcloud compute ssh isucon2026-team1-app1 --project "$GCP_PROJECT" --zone asia-northeast1-a --tunnel-through-iap
+  gcloud compute ssh isucon2026-team1-app1 --project "$GCP_PROJECT" --zone us-west1-a --tunnel-through-iap
   ```
 - **出力の確認**: チームごとの Router IP とホスト名は以下で確認できます。
   ```sh

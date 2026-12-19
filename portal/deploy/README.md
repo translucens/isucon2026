@@ -9,7 +9,7 @@
 flowchart LR
   Browser[ブラウザ / supervisor] --> LB[Regional External Application LB\nHTTPS + Regional Cloud Armor]
   LB --> Web[portal / Cloud Run v2\nmin 2〜max 10]
-  subgraph VPC[専用 VPC 10.26.0.0/16 / asia-northeast1]
+  subgraph VPC[専用 VPC 10.26.0.0/16 / us-west1]
     Web
     Migrate[migrate / Cloud Run v2 Job]
     Worker[worker / GCE COS Regional MIG]
@@ -52,7 +52,7 @@ Terraform はリソース ID、サービスアカウント、非秘密のアプ�
 3. 対象コミットのコンテナイメージを Artifact Registry へ push し、不変 digest を取得して `deploy.sh` を実行します。
 
 ```sh
-export GCP_REGION=asia-northeast1
+export GCP_REGION=us-west1
 export PORTAL_AR_REPOSITORY="$(terraform -chdir=portal/deploy/terraform output -raw artifact_registry_repository)"
 export PORTAL_CONFIG_URI="$(terraform -chdir=portal/deploy/terraform output -raw portal_config_uri)"
 

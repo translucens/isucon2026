@@ -141,7 +141,7 @@ func Load() (*Config, error) {
 		VAPIDSubject:        getenv("ISUXPORTAL_VAPID_SUBJECT", "isucon10@googlegroups.com"),
 
 		GCPProject:               getenvFirst("", "GCP_PROJECT", "GOOGLE_CLOUD_PROJECT"),
-		GCPRegion:                getenv("GCP_REGION", "asia-northeast1"),
+		GCPRegion:                getenv("GCP_REGION", "us-west1"),
 		AvatarBucketName:         getenvFirst("", "ISUXPORTAL_AVATAR_BUCKET", "ISUXPORTAL_AVATAR_GCS_BUCKET", "ISUXPORTAL_AVATAR_S3_BUCKET"),
 		AvatarSignServiceAccount: os.Getenv("ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT"),
 		AvatarBasePath:           getenv("ISUXPORTAL_AVATAR_BASE_PATH", "avatars/"),
@@ -159,7 +159,7 @@ func Load() (*Config, error) {
 		RulesURL: getenv("ISUXPORTAL_RULES_URL", "https://isucon.net/archives/59966826.html"),
 		DocsURL:  getenv("ISUXPORTAL_DOCS_URL", "https://gist.github.com/progfay/25edb2a9ede4ca478cb3e2422f1f12f6"),
 
-		AvailabilityZones: parseList(os.Getenv("ISUXPORTAL_AVAILABILITY_ZONES"), []string{"asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"}),
+		AvailabilityZones: parseList(os.Getenv("ISUXPORTAL_AVAILABILITY_ZONES"), []string{"us-west1-a", "us-west1-b", "us-west1-c"}),
 
 		SentryDSN:         os.Getenv("SENTRY_DSN"),
 		SentryEnvironment: getenv("MONITOR_ENV", "development"),

@@ -13,14 +13,17 @@ import (
 type contestServer struct {
 	Number                  int
 	ID, Region, MachineType string
+	MinCPUPlatform          string
+	DiskType                string
+	DiskSizeGB              int
 }
 
 func (params) ContestServers() []contestServer {
 	return []contestServer{
-		{1, "app1", "asia", "c4-highcpu-2"},
-		{2, "app2", "europe", "c4-highcpu-2"},
-		{3, "app3", "america", "c4-highcpu-2"},
-		{4, "db1", "", "c4-highcpu-2"},
+		{1, "app1", "asia", "n1-custom-2-4096", "Intel Skylake", "pd-ssd", 60},
+		{2, "app2", "europe", "c4-highcpu-2", "", "hyperdisk-balanced", 60},
+		{3, "app3", "america", "c4-highcpu-2", "", "hyperdisk-balanced", 60},
+		{4, "db1", "", "n1-custom-2-4096", "Intel Skylake", "pd-ssd", 200},
 	}
 }
 

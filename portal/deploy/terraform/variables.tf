@@ -21,18 +21,18 @@ variable "name" {
 variable "region" {
   description = "GCP region for portal workloads and data services."
   type        = string
-  default     = "asia-northeast1"
+  default     = "us-west1"
 
   validation {
     condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.region))
-    error_message = "region must be a valid GCP region identifier (e.g. asia-northeast1)."
+    error_message = "region must be a valid GCP region identifier (e.g. us-west1)."
   }
 }
 
 variable "availability_zones" {
   description = "Distinct GCP zones in var.region used for contestant VMs, Memorystore HA, and regional MIGs."
   type        = list(string)
-  default     = ["asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"]
+  default     = ["us-west1-a", "us-west1-b", "us-west1-c"]
 
   validation {
     condition = (

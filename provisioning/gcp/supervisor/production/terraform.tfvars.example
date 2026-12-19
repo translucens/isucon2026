@@ -2,12 +2,12 @@
 # Never commit secret values; token_secret_id records only the Secret Manager secret name.
 
 project_id      = "isucon2026-production"
-region          = "asia-northeast1"
-zones           = ["asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"]
+region          = "us-west1"
+zones           = ["us-west1-a", "us-west1-b", "us-west1-c"]
 portal_endpoint = "https://portal.isucon.net"
 
 # Output of provisioning/gcp/supervisor/image.sh (digest-pinned image with photos + digests)
-image = "asia-northeast1-docker.pkg.dev/isucon2026-production/isucon2026-production-supervisor@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+image = "us-west1-docker.pkg.dev/isucon2026-production/isucon2026-production-supervisor@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 # Google Secret Manager secret ID holding production ISUXPORTAL_BENCH_TOKEN
 token_secret_id = "ISUXPORTAL_BENCH_TOKEN"

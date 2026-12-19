@@ -49,7 +49,7 @@ RSpec.describe 'registration flow' do
     expect(team_id).to be > 0
 
     team = Team.find(team_id)
-    zones = %w[asia-northeast1-a asia-northeast1-b asia-northeast1-c]
+    zones = %w[us-west1-a us-west1-b us-west1-c]
     expect(team.availability_zone).to eq(zones[team_id % 3]) # FR-REG-3
     expect(team.leader_id).to eq(Contestant.find_by!(github_id: '1001').id)
     expect(team.final_participation).to eq(true) # 単一開催: 作成時 true（計画書 §11.4）

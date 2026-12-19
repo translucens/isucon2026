@@ -358,7 +358,7 @@ exit 92
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", "list-targets.sh", "test-proj", "asia-northeast1", "portal-test-migrate")
+	cmd := exec.Command("bash", "list-targets.sh", "test-proj", "us-west1", "portal-test-migrate")
 	env := make([]string, 0, len(os.Environ())+4)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "ISUXPORTAL_DATABASE_URL=") && !strings.HasPrefix(kv, "PATH=") {

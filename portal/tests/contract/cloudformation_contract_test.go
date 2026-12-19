@@ -23,12 +23,12 @@ func cfnConfig(t *testing.T) *config.Config {
 	return &config.Config{
 		IsuconAdminSSHKeyPath: key,
 		PublicURLHost:         "portal.test.invalid",
-		GCPRegion:             "asia-northeast1",
+		GCPRegion:             "us-west1",
 		TestImage:             "projects/isucon2026/global/images/isucon2026-envcheck",
 		ContestImage:          "projects/isucon2026/global/images/isucon2026-problem-server",
 		RouterImage:           "projects/isucon2026/global/images/isucon2026-router",
 		CheckerSecret:         checkerSecret(t),
-		AvailabilityZones:     []string{"asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"},
+		AvailabilityZones:     []string{"us-west1-a", "us-west1-b", "us-west1-c"},
 		Timing: config.Timing{
 			ContestStart: timePtr(time.Date(2026, 11, 25, 1, 0, 0, 0, time.UTC)),
 			ContestEnd:   timePtr(time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)),
@@ -52,14 +52,14 @@ func TestCloudFormationTemplateContract(t *testing.T) {
 	}{
 		{
 			name:   "test template",
-			render: func() (string, error) { return cloudformation.TestTemplate(cfg, 42, "asia-northeast1-b", now) },
+			render: func() (string, error) { return cloudformation.TestTemplate(cfg, 42, "us-west1-b", now) },
 			image:  "projects/isucon2026/global/images/isucon2026-envcheck",
 			// test は contest_start 起点（非 staging）
 			expiry: cfg.Timing.ContestStart.Unix(),
 		},
 		{
 			name:   "contest template",
-			render: func() (string, error) { return cloudformation.ContestTemplate(cfg, 42, "asia-northeast1-b", now) },
+			render: func() (string, error) { return cloudformation.ContestTemplate(cfg, 42, "us-west1-b", now) },
 			image:  "projects/isucon2026/global/images/isucon2026-problem-server",
 			// contest は contest_end + 24h
 			expiry: cfg.Timing.ContestEnd.Unix() + 24*60*60,
@@ -73,7 +73,7 @@ func TestCloudFormationTemplateContract(t *testing.T) {
 			if !strings.Contains(template, `provider "google"`) {
 				t.Error("template must be a GCP Terraform document")
 			}
-			if !strings.Contains(template, "asia-northeast1-b") {
+			if !strings.Contains(template, "us-west1-b") {
 				t.Error("template must embed the availability zone")
 			}
 			if !strings.Contains(template, tc.image) {
@@ -112,14 +112,14 @@ func TestCloudFormationTemplateContract(t *testing.T) {
 func TestCloudFormationTestTemplateRequiresImage(t *testing.T) {
 	cfg := cfnConfig(t)
 	cfg.TestImage = ""
-	if _, err := cloudformation.TestTemplate(cfg, 1, "asia-northeast1-a", time.Now()); err == nil {
+	if _, err := cloudformation.TestTemplate(cfg, 1, "us-west1-a", time.Now()); err == nil {
 		t.Error("test template without image must fail")
 	}
 }
 
 func TestEnvCheckTemplateUsesISUCON2026(t *testing.T) {
 	cfg := cfnConfig(t)
-	template, err := cloudformation.TestTemplate(cfg, 42, "asia-northeast1-b", time.Now())
+	template, err := cloudformation.TestTemplate(cfg, 42, "us-west1-b", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,14 +189,14 @@ func extractPortalCredentials(t *testing.T, template string) []byte {
 func TestCloudFormationContestTemplateRequiresRouterImage(t *testing.T) {
 	cfg := cfnConfig(t)
 	cfg.RouterImage = "   "
-	if _, err := cloudformation.ContestTemplate(cfg, 1, "asia-northeast1-a", time.Now()); err == nil {
+	if _, err := cloudformation.ContestTemplate(cfg, 1, "us-west1-a", time.Now()); err == nil {
 		t.Error("contest template without router image must fail")
 	}
 }
 
 func TestContestTemplateProvides2026Topology(t *testing.T) {
 	cfg := cfnConfig(t)
-	document, err := cloudformation.ContestTemplate(cfg, 42, "asia-northeast1-b", time.Now())
+	document, err := cloudformation.ContestTemplate(cfg, 42, "us-west1-b", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,8 +224,11 @@ func TestContestTemplateProvides2026Topology(t *testing.T) {
 		"ROUTER_STATUS_LISTEN_ADDRESS=0.0.0.0:18081",
 		"app.team42-gcp.127.0.0.1.nip.io",
 		"ISUREAL_DB_HOST=192.168.4.10",
-		"provisioned_iops       = 6000",
-		"provisioned_throughput = 200",
+		`machine_type     = "n1-custom-2-4096"`,
+		`min_cpu_platform = "Intel Skylake"`,
+		`size  = 200`,
+		`type  = "pd-ssd"`,
+		`machine_type   = "c4-highcpu-4"`,
 		`output "router_public_ip"`,
 		"value = google_compute_address.router.address",
 		`direction = "EGRESS"`,

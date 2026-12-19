@@ -3,8 +3,8 @@
 
 project_id         = "isucon2026-portal-dev"
 name               = "portal-develop"
-region             = "asia-northeast1"
-availability_zones = ["asia-northeast1-a", "asia-northeast1-b", "asia-northeast1-c"]
+region             = "us-west1"
+availability_zones = ["us-west1-a", "us-west1-b", "us-west1-c"]
 
 nat_ip_count        = 1
 domain_name         = "portal-dev.example.com"

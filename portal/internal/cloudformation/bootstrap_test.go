@@ -22,7 +22,7 @@ func TestRegistrationBootstrap(t *testing.T) {
 		ContestImage:          "projects/isucon2026/global/images/isucon2026-problem-server",
 		RouterImage:           "projects/isucon2026/global/images/isucon2026-router",
 		CheckerSecret:         []byte("test"),
-	}, 1, "asia-northeast1-a", time.Now())
+	}, 1, "us-west1-a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestContestTemplateEmbedsConfiguredRouterImage(t *testing.T) {
 	cfg.IsuconAdminSSHKeyPath = adminKey(t)
 	cfg.ContestImage = "projects/isucon2026/global/images/isucon2026-service-2026"
 	cfg.CheckerSecret = []byte("test")
-	document, err := ContestTemplate(cfg, 1, "asia-northeast1-a", time.Now())
+	document, err := ContestTemplate(cfg, 1, "us-west1-a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestContestTemplateStartsGuardOnApps(t *testing.T) {
 		RouterImage:           "projects/isucon2026/global/images/router",
 		CheckerSecret:         []byte("test"),
 	}
-	document, err := ContestTemplate(cfg, 60001, "asia-northeast1-a", time.Now())
+	document, err := ContestTemplate(cfg, 60001, "us-west1-a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestContestRouterTwoVPCTopologyAndRoutes(t *testing.T) {
 		RouterImage:           "projects/isucon2026/global/images/router",
 		CheckerSecret:         []byte("test"),
 	}
-	document, err := ContestTemplate(cfg, 60001, "asia-northeast1-a", time.Now())
+	document, err := ContestTemplate(cfg, 60001, "us-west1-a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestContestRouterSSHIsolation(t *testing.T) {
 		RouterImage:           "projects/isucon2026/global/images/router",
 		CheckerSecret:         []byte("test"),
 	}
-	document, err := ContestTemplate(cfg, 1, "asia-northeast1-a", time.Now())
+	document, err := ContestTemplate(cfg, 1, "us-west1-a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestContestTemplateUsesRouterControl(t *testing.T) {
 		RouterImage:           "projects/isucon2026/global/images/router",
 		CheckerSecret:         []byte("test"),
 	}
-	document, err := ContestTemplate(cfg, 7, "asia-northeast1-a", time.Now())
+	document, err := ContestTemplate(cfg, 7, "us-west1-a", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,15 +270,15 @@ func TestRenderedTerraformTemplatesValidate(t *testing.T) {
 		render   func() (string, error)
 		wants    []string
 	}{
-		{"test", "envcheck.tf", func() (string, error) { return TestTemplate(cfg, 42, "asia-northeast1-a", time.Now()) }, nil},
-		{"contest", "contest.tf", func() (string, error) { return ContestTemplate(cfg, 42, "asia-northeast1-a", time.Now()) }, nil},
+		{"test", "envcheck.tf", func() (string, error) { return TestTemplate(cfg, 42, "us-west1-a", time.Now()) }, nil},
+		{"contest", "contest.tf", func() (string, error) { return ContestTemplate(cfg, 42, "us-west1-a", time.Now()) }, nil},
 		{
 			"test-family",
 			"envcheck.tf",
 			func() (string, error) {
 				famCfg := *cfg
 				famCfg.TestImage = "projects/isucon2026/global/images/family/isucon2026-envcheck"
-				return TestTemplate(&famCfg, 42, "asia-northeast1-a", time.Now())
+				return TestTemplate(&famCfg, 42, "us-west1-a", time.Now())
 			},
 			[]string{`data "google_compute_image" "envcheck"`, `image = data.google_compute_image.envcheck.self_link`},
 		},
@@ -289,12 +289,12 @@ func TestRenderedTerraformTemplatesValidate(t *testing.T) {
 				famCfg := *cfg
 				famCfg.ContestImage = "projects/isucon2026/global/images/family/isucon2026-problem-server"
 				famCfg.RouterImage = "projects/isucon2026/global/images/family/isucon2026-router"
-				return ContestTemplate(&famCfg, 42, "asia-northeast1-a", time.Now())
+				return ContestTemplate(&famCfg, 42, "us-west1-a", time.Now())
 			},
 			[]string{
 				`data "google_compute_image" "service"`,
 				`data "google_compute_image" "router"`,
-				`image                  = data.google_compute_image.service.self_link`,
+				`image = data.google_compute_image.service.self_link`,
 				`image = data.google_compute_image.router.self_link`,
 				`"service_image":"${data.google_compute_image.service.self_link}"`,
 				`"router_image":"${data.google_compute_image.router.self_link}"`,

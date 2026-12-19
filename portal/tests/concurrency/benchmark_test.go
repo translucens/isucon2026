@@ -171,7 +171,7 @@ func TestConcurrentCompletionClosesJobExactlyOnce(t *testing.T) {
 	res.Body.Close()
 
 	res = p.DoPB(t, http.MethodPost, "/api/bench/receive",
-		&pbbench.ReceiveBenchmarkJobRequest{Token: "token", InstanceName: "asia-northeast1-a"}, timing)
+		&pbbench.ReceiveBenchmarkJobRequest{Token: "token", InstanceName: "us-west1-a"}, timing)
 	received := &pbbench.ReceiveBenchmarkJobResponse{}
 	testkit.DecodePB(t, res, received)
 	if received.JobHandle == nil {

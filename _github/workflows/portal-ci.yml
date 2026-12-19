@@ -232,8 +232,8 @@ jobs:
           REDIS_URL: redis://127.0.0.1:6379/0
           DEFAULT_URL_HOST: 127.0.0.1:8081
           GCP_PROJECT: isucon2026-test
-          GCP_REGION: asia-northeast1
-          ISUXPORTAL_AVAILABILITY_ZONES: asia-northeast1-a,asia-northeast1-b,asia-northeast1-c
+          GCP_REGION: us-west1
+          ISUXPORTAL_AVAILABILITY_ZONES: us-west1-a,us-west1-b,us-west1-c
           ISUXPORTAL_AVATAR_BUCKET: isuxportal-avatars-test
           ISUXPORTAL_TEST_IMAGE: projects/isucon2026-test/global/images/isucon2026-envcheck
           ISUXPORTAL_ADMIN_LOGIN: admin

@@ -21,7 +21,7 @@ variable "project_id" {
 
 variable "zone" {
   type        = string
-  default     = "asia-northeast1-a"
+  default     = "us-west1-a"
   description = "GCP zone for the temporary build instance."
 }
 

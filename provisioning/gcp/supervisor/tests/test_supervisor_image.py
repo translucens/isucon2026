@@ -53,7 +53,7 @@ class SupervisorImageTest(unittest.TestCase):
                 gcloud.chmod(0o755)
 
                 calls = root / "calls.jsonl"
-                repo = "asia-northeast1-docker.pkg.dev/isucon2026-dev/isucon2026-supervisor-portal-dev"
+                repo = "us-west1-docker.pkg.dev/isucon2026-dev/isucon2026-supervisor-portal-dev"
                 env = {
                     **os.environ,
                     "PATH": f"{binaries}:{os.environ['PATH']}",

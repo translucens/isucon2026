@@ -13,7 +13,7 @@
 #   CONTEST_DIR（チーム環境の Terraform ディレクトリ、既定 provisioning/gcp）
 #   RUNNER_DIR（この基盤の Terraform ディレクトリ、既定 provisioning/gcp/bench-runner）
 #   RESULTS_DIR（結果の保存先、既定 var/gcp-bench）
-#   GCE_ZONE（チーム VM のゾーン。team_outputs に zone がない場合の既定値: asia-northeast1-a）
+#   GCE_ZONE（チーム VM のゾーン。team_outputs に zone がない場合の既定値: us-west1-a）
 #   CONTEST_PROJECT_ID（チーム VM がある GCP プロジェクト。未指定時は runner の project_id）
 set -euo pipefail
 
@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 RUNNER_DIR="${RUNNER_DIR:-$ROOT/provisioning/gcp/bench-runner}"
 CONTEST_DIR="${CONTEST_DIR:-$ROOT/provisioning/gcp}"
 RESULTS_DIR="${RESULTS_DIR:-$ROOT/var/gcp-bench}"
-GCE_ZONE="${GCE_ZONE:-asia-northeast1-a}"
+GCE_ZONE="${GCE_ZONE:-us-west1-a}"
 
 log() { printf '[gcp-bench] %s\n' "$*" >&2; }
 die() {

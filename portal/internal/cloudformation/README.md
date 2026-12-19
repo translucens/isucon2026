@@ -28,4 +28,4 @@ named `cloudformation` to preserve existing API and handler boundaries.
 - `ISUXPORTAL_TEST_IMAGE`: GCE image or image family for `envcheck.tf` (fallback: `ISUXPORTAL_TEST_AMI_ID`)
 - `ISUXPORTAL_CONTEST_IMAGE`: GCE image or image family for contest servers (fallbacks: `ISUXPORTAL_CONTEST_AMI_ID`, `ISUXPORTAL_QUALIFY_AMI_ID`)
 - `ISUXPORTAL_ROUTER_IMAGE`: GCE image or image family for the Router (fallback: `ISUXPORTAL_ROUTER_AMI_ID`)
-- `ISUXPORTAL_AVAILABILITY_ZONES`: comma-separated GCE zones (default `asia-northeast1-a,asia-northeast1-b,asia-northeast1-c`)
+- `ISUXPORTAL_AVAILABILITY_ZONES`: comma-separated GCE zones (default `us-west1-a,us-west1-b,us-west1-c`)

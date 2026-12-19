@@ -11,11 +11,11 @@ variable "project_id" {
 variable "region" {
   description = "GCP region where bench-runner resources and Cloud Run Job run."
   type        = string
-  default     = "asia-northeast1"
+  default     = "us-west1"
 
   validation {
     condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.region))
-    error_message = "region must be a valid GCP region name (e.g. asia-northeast1)."
+    error_message = "region must be a valid GCP region name (e.g. us-west1)."
   }
 }
 

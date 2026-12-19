@@ -17,6 +17,7 @@ resource "google_compute_instance" "router" {
 
   name                      = "isucon2026-${each.value.prefix}-router"
   machine_type              = each.value.router_machine_type
+  min_cpu_platform          = var.router_min_cpu_platform != "" ? var.router_min_cpu_platform : null
   zone                      = var.zone
   can_ip_forward            = true
   allow_stopping_for_update = true
@@ -46,7 +47,7 @@ resource "google_compute_instance" "router" {
     initialize_params {
       image = each.value.router_image
       size  = var.router_disk_size_gb
-      type  = var.disk_type
+      type  = local.router_disk_type
     }
   }
 
@@ -117,6 +118,7 @@ resource "google_compute_instance" "server" {
 
   name                      = "isucon2026-${each.key}"
   machine_type              = each.value.machine_type
+  min_cpu_platform          = each.value.min_cpu_platform != "" ? each.value.min_cpu_platform : null
   zone                      = var.zone
   allow_stopping_for_update = true
   desired_status            = each.value.stopped ? "TERMINATED" : "RUNNING"
@@ -145,10 +147,10 @@ resource "google_compute_instance" "server" {
 
     initialize_params {
       image                  = each.value.service_image
-      size                   = var.service_disk_size_gb
-      type                   = var.disk_type
-      provisioned_iops       = each.value.is_database && local.is_hyperdisk ? var.database_disk_iops : null
-      provisioned_throughput = each.value.is_database && local.is_hyperdisk ? var.database_disk_throughput : null
+      size                   = each.value.disk_size_gb
+      type                   = each.value.disk_type
+      provisioned_iops       = each.value.is_database && each.value.is_hyperdisk ? var.database_disk_iops : null
+      provisioned_throughput = each.value.is_database && each.value.is_hyperdisk ? var.database_disk_throughput : null
     }
   }
 

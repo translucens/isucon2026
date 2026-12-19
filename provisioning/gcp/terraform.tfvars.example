@@ -1,8 +1,8 @@
 # Copy to terraform.tfvars (gitignored) and customize for your dedicated GCP project.
 
 project_id = "isucon2026-contest"
-region     = "asia-northeast1"
-zone       = "asia-northeast1-a"
+region     = "us-west1"
+zone       = "us-west1-a"
 
 # Number of team environments (1..15)
 team_count = 1
@@ -23,14 +23,22 @@ ssh_cidrs = []
 # service_image = "projects/isucon2026-contest/global/images/isucon2026-problem-server-20260101000000"
 # router_image  = "projects/isucon2026-contest/global/images/isucon2026-router-20260101000000"
 
-# Machine types & disks (defaults: c4-highcpu-2 + hyperdisk-balanced)
-service_machine_type     = "c4-highcpu-2"
-asia_machine_type        = "c4-highcpu-2"
-database_machine_type    = "c4-highcpu-2"
-router_machine_type      = "c4-highcpu-2"
-disk_type                = "hyperdisk-balanced"
-database_disk_iops       = 6000
-database_disk_throughput = 200
+# Machine types, CPU platforms & disks (Option A': N1 Skylake for app1/db1, C4 for app2/app3/Router)
+service_machine_type      = "c4-highcpu-2"
+asia_machine_type         = "n1-custom-2-4096"
+database_machine_type     = "n1-custom-2-4096"
+router_machine_type       = "c4-highcpu-4"
+asia_min_cpu_platform     = "Intel Skylake"
+database_min_cpu_platform = "Intel Skylake"
+service_disk_type         = "hyperdisk-balanced"
+asia_disk_type            = "pd-ssd"
+database_disk_type        = "pd-ssd"
+router_disk_type          = "hyperdisk-balanced"
+service_disk_size_gb      = 60
+database_disk_size_gb     = 200
+router_disk_size_gb       = 20
+database_disk_iops        = 6000
+database_disk_throughput  = 200
 
 # Optional per-team controls:
 # disabled_instance_teams  = []

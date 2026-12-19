@@ -140,7 +140,7 @@ run "router_userdata_and_portal_envcheck_lockdown" {
       base64encode(jsonencode({
         router_image  = "projects/isucon2026-test/global/images/isucon2026-router-v1"
         service_image = "projects/isucon2026-test/global/images/isucon2026-problem-server-v1"
-        types         = ["c4-highcpu-2", "c4-highcpu-2", "c4-highcpu-2", "c4-highcpu-2", "c4-highcpu-2"]
+        types         = ["n1-custom-2-4096", "c4-highcpu-2", "c4-highcpu-2", "n1-custom-2-4096", "c4-highcpu-4"]
       }))
     )
     error_message = "team2 server user-data must embed base64 envcheck.json with expected images and 5 machine types."

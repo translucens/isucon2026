@@ -82,7 +82,7 @@ Terraform のバリデーションにより、`SECRET` / `PASSWORD` / `TOKEN` / 
 
 - `GCP_PROJECT`
 - `GCP_REGION`
-- `ISUXPORTAL_AVAILABILITY_ZONES`（例: `asia-northeast1-a,asia-northeast1-b,asia-northeast1-c`）
+- `ISUXPORTAL_AVAILABILITY_ZONES`（例: `us-west1-a,us-west1-b,us-west1-c`）
 - `ISUXPORTAL_AVATAR_BUCKET` / `ISUXPORTAL_AVATAR_GCS_BUCKET`
 - `ISUXPORTAL_AVATAR_BASE_PATH`（`avatars/`）
 - `ISUXPORTAL_AVATAR_SIGN_SERVICE_ACCOUNT`（`portal` サービスアカウント。自身への `roles/iam.serviceAccountTokenCreator` により Cloud Run 上で GCS V4 署名付き PUT URL を発行）

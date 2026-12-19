@@ -219,7 +219,7 @@ CREATE TABLE IF NOT EXISTS teams (
   disqualified boolean NOT NULL DEFAULT false,
   onsite_support_excluded boolean NOT NULL DEFAULT false,
   student boolean NOT NULL,
-  availability_zone varchar(255) DEFAULT 'asia-northeast1-a',
+  availability_zone varchar(255) DEFAULT 'us-west1-a',
   best_benchmark_result_id bigint,
   best_benchmark_result_for_audience_id bigint,
   best_benchmark_result_for_admin_id bigint

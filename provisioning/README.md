@@ -87,7 +87,7 @@ Router の `TCP/443` と `TCP/8080` は `client_cidrs`（複数指定可）か�
 - SSH はインターネットに公開しない（Cloud IAP `35.235.240.0/20` のみ許可、必要に応じて `ssh_cidrs` でサーバーのみ一時許可可能、`0.0.0.0/0` は不可）。Cloud IAP 経由で接続する:
 
 ```sh
-gcloud compute ssh isucon2026-team1-app1 --project <PROJECT_ID> --zone asia-northeast1-a --tunnel-through-iap
+gcloud compute ssh isucon2026-team1-app1 --project <PROJECT_ID> --zone us-west1-a --tunnel-through-iap
 ```
 
 Router の設定配信サービス `isureal-router-control` は `router/cmd/router-control` からビルドします。

@@ -38,7 +38,7 @@ func TestAdminSSHBootstrap(t *testing.T) {
 				CheckerSecret:         []byte("test"),
 				IsuconAdminSSHKeyPath: adminKey(t),
 			}
-			document, err := render.fn(cfg, 60001, "asia-northeast1-a", time.Now())
+			document, err := render.fn(cfg, 60001, "us-west1-a", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +58,7 @@ func TestAdminSSHBootstrap(t *testing.T) {
 				t.Fatal("private key leaked into template")
 			}
 			cfg.IsuconAdminSSHKeyPath = adminKey(t)
-			other, err := render.fn(cfg, 60001, "asia-northeast1-a", time.Now())
+			other, err := render.fn(cfg, 60001, "us-west1-a", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -82,7 +82,7 @@ func TestAdminSSHKeyRequired(t *testing.T) {
 			os.WriteFile(cfg.IsuconAdminSSHKeyPath, []byte(contents), 0600)
 		}
 		for _, render := range []func(*config.Config, int64, string, time.Time) (string, error){TestTemplate, ContestTemplate} {
-			document, err := render(cfg, 1, "asia-northeast1-a", time.Now())
+			document, err := render(cfg, 1, "us-west1-a", time.Now())
 			if err == nil || document != "" {
 				t.Fatal("missing/invalid admin key must fail closed")
 			}

@@ -11,7 +11,7 @@ variable "project_id" {
 variable "region" {
   description = "GCP region for the Regional Managed Instance Group."
   type        = string
-  default     = "asia-northeast1"
+  default     = "us-west1"
 
   validation {
     condition     = can(regex("^[a-z]+-[a-z]+[0-9]+$", var.region))

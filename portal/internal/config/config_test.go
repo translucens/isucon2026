@@ -77,10 +77,10 @@ func TestGCPConfigDefaultsAndFallbacks(t *testing.T) {
 	if cfg.GCPProject != "fallback-proj" {
 		t.Errorf("GCPProject = %q, want fallback-proj", cfg.GCPProject)
 	}
-	if cfg.GCPRegion != "asia-northeast1" {
-		t.Errorf("GCPRegion = %q, want asia-northeast1", cfg.GCPRegion)
+	if cfg.GCPRegion != "us-west1" {
+		t.Errorf("GCPRegion = %q, want us-west1", cfg.GCPRegion)
 	}
-	if strings.Join(cfg.AvailabilityZones, ",") != "asia-northeast1-a,asia-northeast1-b,asia-northeast1-c" {
+	if strings.Join(cfg.AvailabilityZones, ",") != "us-west1-a,us-west1-b,us-west1-c" {
 		t.Errorf("AvailabilityZones = %v", cfg.AvailabilityZones)
 	}
 	if cfg.AvatarBucketName != "gcs-avatars" {
@@ -94,7 +94,7 @@ func TestGCPConfigDefaultsAndFallbacks(t *testing.T) {
 	}
 
 	t.Setenv("GCP_PROJECT", "primary-proj")
-	t.Setenv("ISUXPORTAL_AVAILABILITY_ZONES", "asia-northeast1-a, asia-northeast1-b")
+	t.Setenv("ISUXPORTAL_AVAILABILITY_ZONES", "us-west1-a, us-west1-b")
 	t.Setenv("ISUXPORTAL_AVATAR_BUCKET", "primary-avatars")
 	t.Setenv("ISUXPORTAL_TEST_IMAGE", "projects/p/global/images/envcheck")
 	cfg, err = Load()
@@ -104,7 +104,7 @@ func TestGCPConfigDefaultsAndFallbacks(t *testing.T) {
 	if cfg.GCPProject != "primary-proj" || cfg.AvatarBucketName != "primary-avatars" || cfg.TestImage != "projects/p/global/images/envcheck" {
 		t.Errorf("primary overrides failed: %+v", cfg)
 	}
-	if strings.Join(cfg.AvailabilityZones, ",") != "asia-northeast1-a,asia-northeast1-b" {
+	if strings.Join(cfg.AvailabilityZones, ",") != "us-west1-a,us-west1-b" {
 		t.Errorf("custom AvailabilityZones = %v", cfg.AvailabilityZones)
 	}
 }

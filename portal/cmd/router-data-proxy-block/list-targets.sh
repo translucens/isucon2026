@@ -7,7 +7,7 @@
 set -euo pipefail
 
 project="${1:-${GCP_PROJECT:-}}"
-region="${2:-${GCP_REGION:-asia-northeast1}}"
+region="${2:-${GCP_REGION:-us-west1}}"
 job_name="${3:-portal-production-migrate}"
 here="$(cd "$(dirname "$0")" && pwd)"
 sql="$(cat "$here/targets.sql")"
